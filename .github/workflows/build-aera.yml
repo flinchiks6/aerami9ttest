@@ -23,6 +23,20 @@ jobs:
       - name: Checkout device tree
         uses: actions/checkout@v4
 
+      - name: Free disk space on GitHub-hosted runner
+        if: ${{ inputs.runner == 'ubuntu-24.04' }}
+        shell: bash
+        run: |
+          set -eo pipefail
+          echo "Disk space before cleanup:"
+          df -h "$RUNNER_TEMP"
+          # These preinstalled SDKs and tool caches are not used by this build.
+          # Never run this cleanup on a self-hosted runner.
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android \
+            /usr/local/share/powershell /opt/hostedtoolcache /opt/az
+          echo "Disk space after cleanup:"
+          df -h "$RUNNER_TEMP"
+
       - name: Install build dependencies
         shell: bash
         run: |
