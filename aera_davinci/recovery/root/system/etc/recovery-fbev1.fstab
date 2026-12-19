@@ -1,0 +1,7 @@
+# FBEv1 fstab — stock MIUI on davinci (legacy layout, ICE + wrapped keys,
+# fscrypt policy 1). Appended by merge-fstab.sh when no liblp geometry is
+# found on by-name/system. Flags are the proven TWRP davinci values.
+
+#<src>                                  <mnt_point>     <type>      <mnt_flags and options>                                          <fs_mgr_flags>
+/dev/block/bootdevice/by-name/metadata  /metadata       ext4        noatime,nosuid,nodev,discard                                     wait,formattable,check,wrappedkey
+/dev/block/bootdevice/by-name/userdata  /data           f2fs        noatime,nosuid,nodev,fsync_mode=nobarrier,reserve_root=32768,resgid=1065,inlinecrypt    wait,check,fileencryption=ice,wrappedkey,quota,reservedsize=128M,latemount

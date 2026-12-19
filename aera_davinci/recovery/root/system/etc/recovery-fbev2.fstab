@@ -1,0 +1,8 @@
+# FBEv2 fstab — modern ROMs with retrofit dynamic partitions (LineageOS 20+,
+# PixelOS, ...): FBEv2 + metadata encryption with wrapped keys. Appended by
+# merge-fstab.sh when liblp geometry is detected on by-name/system.
+# Data line matches LineageOS sm6150-common fstab.default for davinci.
+
+#<src>                                  <mnt_point>     <type>      <mnt_flags and options>                                          <fs_mgr_flags>
+/dev/block/by-name/metadata             /metadata       ext4        noatime,nosuid,nodev,discard,data=journal,commit=1              wait,formattable,check,first_stage_mount
+/dev/block/bootdevice/by-name/userdata  /data           f2fs        noatime,nosuid,nodev,discard,reserve_root=32768,resgid=1065,fsync_mode=nobarrier,inlinecrypt    latemount,wait,check,quota,formattable,fileencryption=aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized+wrappedkey_v0,metadata_encryption=aes-256-xts:wrappedkey_v0,keydirectory=/metadata/vold/metadata_encryption,reservedsize=128M,checkpoint=fs
