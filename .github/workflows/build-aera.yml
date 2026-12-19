@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: 'Runner label (ubuntu-latest or self-hosted with sufficient disk)'
+        description: 'Runner label (ubuntu-24.04 or self-hosted with sufficient disk)'
         required: true
-        default: ubuntu-latest
+        default: ubuntu-24.04
         type: choice
         options:
-          - ubuntu-latest
+          - ubuntu-24.04
           - self-hosted
 
 permissions:
@@ -31,7 +31,7 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
             bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
             git git-lfs gnupg gperf imagemagick lib32readline-dev lib32z1-dev \
-            libelf-dev liblz4-tool libncurses-dev libsdl2-dev libssl-dev libxml2 \
+            libelf-dev lz4 libncurses-dev libsdl2-dev libssl-dev libxml2-dev \
             libxml2-utils lzop openjdk-17-jdk pngcrush python3 python-is-python3 \
             rsync schedtool squashfs-tools unzip xsltproc zip zlib1g-dev
           git lfs install
