@@ -9,12 +9,12 @@ on:
   workflow_dispatch:
     inputs:
       MANIFEST_BRANCH:
-        description: 'OrangeFox Manifest Branch'
+        description: 'OrangeFox Manifest Branch (version only, no fox_ prefix — the sync script adds it)'
         required: true
-        default: 'fox_16.0'
+        default: '16.0'
         type: choice
         options:
-        - fox_16.0
+        - 16.0
         - 12.1
         - 11.0
       DEVICE_NAME:
@@ -102,8 +102,8 @@ jobs:
         # works on fox_16.0. Install the override manifest only when requested and
         # the manifest branch is fox_16.0.
         if [ "${{ inputs.WITH_WIFI }}" = "true" ]; then
-          if [ "${{ inputs.MANIFEST_BRANCH }}" != "fox_16.0" ]; then
-            echo "::error::Wi-Fi + WebUI requires the fox_16.0 manifest (no fox_12.1_wifidev branch exists). Disable WITH_WIFI or use fox_16.0."
+          if [ "${{ inputs.MANIFEST_BRANCH }}" != "16.0" ]; then
+            echo "::error::Wi-Fi + WebUI requires the fox_16.0 manifest (no fox_12.1_wifidev branch exists). Disable WITH_WIFI or use MANIFEST_BRANCH=16.0."
             exit 1
           fi
           cp -f "$SRC"/fox_16.0_wifi.xml .repo/local_manifests/fox_16.0_wifi.xml || { echo "::error::Failed to copy fox_16.0_wifi.xml"; exit 1; }
