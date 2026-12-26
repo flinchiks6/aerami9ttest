@@ -85,13 +85,18 @@ jobs:
 
     - name: Place device tree (local, with winter theme + manifest fix)
       run: |
-        cd ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ inputs.MANIFEST_BRANCH }}
+        set -x
+        TREE=${GITHUB_WORKSPACE}/OrangeFox/fox_${{ inputs.MANIFEST_BRANCH }}
+        cd "$TREE" || { echo "::error::Cannot cd into synced tree: $TREE"; exit 1; }
         DEVICE_PATH="device/xiaomi/${{ inputs.DEVICE_NAME }}"
         mkdir -p "$DEVICE_PATH" .repo/local_manifests
+        SRC=${GITHUB_WORKSPACE}/device/xiaomi/davinci
+        echo "SRC=$SRC"
+        ls -la "$SRC" | head || true
         # Local device tree (BoardConfig, ramdisk, winter theme in recovery/root/twres)
-        cp -a ${GITHUB_WORKSPACE}/device/xiaomi/davinci/. "$DEVICE_PATH/"
+        cp -a "$SRC"/. "$DEVICE_PATH/" || { echo "::error::Failed to copy device tree from $SRC to $DEVICE_PATH"; exit 1; }
         # Local manifest: pins util-linux to fix the Soong clash on fox_16.0
-        cp -a ${GITHUB_WORKSPACE}/device/xiaomi/davinci/local_manifests/. .repo/local_manifests/
+        cp -a "$SRC"/local_manifests/. .repo/local_manifests/ || { echo "::error::Failed to copy local_manifests from $SRC"; exit 1; }
         # Wi-Fi / WebUI: the WLAN page + wpa_supplicant live in the fox_16.0_wifidev
         # branch of bootable/Recovery. There is NO fox_12.1_wifidev, so Wi-Fi only
         # works on fox_16.0. Install the override manifest only when requested and
@@ -101,9 +106,10 @@ jobs:
             echo "::error::Wi-Fi + WebUI requires the fox_16.0 manifest (no fox_12.1_wifidev branch exists). Disable WITH_WIFI or use fox_16.0."
             exit 1
           fi
-          cp -f ${GITHUB_WORKSPACE}/device/xiaomi/davinci/fox_16.0_wifi.xml .repo/local_manifests/fox_16.0_wifi.xml
+          cp -f "$SRC"/fox_16.0_wifi.xml .repo/local_manifests/fox_16.0_wifi.xml || { echo "::error::Failed to copy fox_16.0_wifi.xml"; exit 1; }
           echo "Wi-Fi + WebUI manifest installed (bootable/Recovery -> fox_16.0_wifidev)."
         fi
+        echo "Device tree placed OK."
 
     - name: Prune for ~35 GB build limit
       run: |
