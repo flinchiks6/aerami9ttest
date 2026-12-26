@@ -124,23 +124,28 @@ jobs:
 
     - name: Build OrangeFox (Winter Edition)
       run: |
-        cd ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ inputs.MANIFEST_BRANCH }}
-        source build/envsetup.sh
-        export ALLOW_MISSING_DEPENDENCIES=true
-        export FOX_USE_TWRP_RECOVERY_IMAGE_BUILDER=1
-        # Fit-in-35GB: drastic size reduction + LZMA ramdisk compression + limited
-        # parallelism to keep peak disk and memory low.
-        export OF_USE_LZMA_COMPRESSION=1
-        export FOX_DRASTIC_SIZE_REDUCTION=1
-        export USE_CCACHE=1
-        export CCACHE_EXEC=/usr/bin/ccache
-        ccache -M 4G 2>/dev/null || true
-        lunch twrp_${{ inputs.DEVICE_NAME }}-eng
-        echo "Disk before build:"
-        df -h . | tail -1
-        if ! mka adbd ${{ inputs.BUILD_TARGET }}image -j2 > /tmp/build.log 2>&1; then
-          echo "::error::Build FAILED. Last 60 lines of /tmp/build.log:"
-          tail -60 /tmp/build.log | while IFS= read -r line; do echo "::error::$line"; done
+        {
+          cd ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ inputs.MANIFEST_BRANCH }} || exit 90
+          source build/envsetup.sh || exit 91
+          export ALLOW_MISSING_DEPENDENCIES=true
+          export FOX_USE_TWRP_RECOVERY_IMAGE_BUILDER=1
+          # Fit-in-35GB: drastic size reduction + LZMA ramdisk compression + limited
+          # parallelism to keep peak disk and memory low.
+          export OF_USE_LZMA_COMPRESSION=1
+          export FOX_DRASTIC_SIZE_REDUCTION=1
+          export USE_CCACHE=1
+          export CCACHE_EXEC=/usr/bin/ccache
+          ccache -M 4G 2>/dev/null || true
+          echo "Disk before build:"
+          df -h . | tail -1
+          lunch twrp_${{ inputs.DEVICE_NAME }}-eng || exit 92
+          mka adbd ${{ inputs.BUILD_TARGET }}image -j2
+        } > /tmp/build.log 2>&1
+        rc=$?
+        echo "Build step exit code: $rc"
+        if [ "$rc" -ne 0 ]; then
+          echo "::error::Build FAILED (exit $rc). Last 70 lines of /tmp/build.log:"
+          tail -70 /tmp/build.log | while IFS= read -r line; do echo "::error::$line"; done
           exit 1
         fi
         echo "Build succeeded."
