@@ -148,7 +148,12 @@ jobs:
           { echo "::error::lunch twrp_${{ inputs.DEVICE_NAME }}-<release>-eng FAILED. Output:"; sed 's/^/::error::/' /tmp/lunch.log; exit 1; }
         cat /tmp/lunch.log
         echo "=== mka ==="
-        mka adbd ${{ inputs.BUILD_TARGET }}image -j2 > /tmp/build.log 2>&1 || { echo "::error::mka FAILED. Last 80 lines:"; tail -80 /tmp/build.log | sed 's/^/::error::/'; exit 1; }
+        # GitHub-hosted runners have ~7 GB RAM; compiling Soong Go host binaries
+        # (esp. soong-art) can trigger the OOM killer. Cap Go's memory and drop
+        # to -j1 so the build completes instead of being killed at ~92%.
+        export GOMEMLIMIT=3500MiB
+        export GOGC=50
+        mka adbd ${{ inputs.BUILD_TARGET }}image -j1 > /tmp/build.log 2>&1 || { echo "::error::mka FAILED. Last 80 lines:"; tail -80 /tmp/build.log | sed 's/^/::error::/'; exit 1; }
         echo "Build succeeded."
         tail -5 /tmp/build.log
 
