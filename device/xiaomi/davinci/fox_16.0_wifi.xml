@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Local manifest override: enable the OrangeFox WLAN page + WebUI.
+
+    OrangeFox compiles the WLAN page and wpa_supplicant into a dedicated
+    "wifidev" branch of bootable/Recovery. There is NO fox_12.1_wifidev branch,
+    so WiFi + browser is only available on fox_16.0_wifidev.
+
+    Copy this file to .repo/local_manifests/fox_16.0_wifi.xml before syncing.
+    It extends bootable/Recovery to the fox_16.0_wifidev branch while keeping
+    the rest of the fox_16.0 manifest unchanged.
+-->
+<manifest>
+    <extend-project
+        name="bootable/Recovery"
+        path="bootable/recovery"
+        revision="refs/heads/fox_16.0_wifidev"
+    />
+</manifest>

@@ -53,4 +53,11 @@ odm                                                     /odm                    
 # The update_engine code looks for this entry in order to determine the boot device address
 # and fails if it does not find it.
 /dev/block/bootdevice/by-name/misc                      /misc                    emmc    defaults                                             defaults
+
+# Wi-Fi (WCN39xx): wlan_mac.bin calibration lives on /persist.
+/dev/block/bootdevice/by-name/persist                   /persist                 ext4    noatime,nosuid,nodev,barrier=1                       wait,check
+# WCN39xx firmware fallback (modem partition); /vendor already holds the
+# vendor firmware, this is only a secondary source.
+/dev/block/bootdevice/by-name/modem                     /vendor/firmware_mnt     vfat    ro,shortname=lower,uid=1000,gid=1000,dmask=227,fmask=337  wait
+
 /dev/block/zram0                                        none                     swap    defaults                                             zramsize=1073741824

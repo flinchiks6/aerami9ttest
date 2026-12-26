@@ -68,8 +68,12 @@ fastboot reboot recovery
 - Базовый порт OrangeFox davinci (fox_16.0) — рабочий (из реального дерева
   `20032773/ofox_device_xiaomi_davinci`).
 - Зимняя тема — включена и подключена к сборке.
-- **WiFi / WebUI / загрузка прошивок в рекавери** — запланировано (см.
-  `ROADMAP.md`); текущая сборка — база + дизайн.
+- **WiFi + WebUI (браузер)** — реализован через локальный manifest
+  `fox_16.0_wifi.xml` (bootable/Recovery → `fox_16.0_wifidev`) + стек WCN39xx
+  (`wifi-start.sh`, `cnss2.ko`/`qca_cld3_wcn39xx.ko`, WCNSS-конфиг). **WiFi возможен
+  только на `fox_16.0`** — ветка `fox_12.1_wifidev` не существует (см.
+  `docs/wifi-and-webui.md`). WCN39xx-модули/фирма извлекаются с устройства через
+  `device/xiaomi/davinci/wifi/extract_wifi.sh`.
 - На железе не тестировано: проверяйте только через `fastboot boot` сначала.
 
 ## Ссылки

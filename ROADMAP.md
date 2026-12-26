@@ -34,32 +34,39 @@
 
 Нужно для WebUI и скачивания прошивок (функция OrangeFox «Internet»).
 
-1. **RAM-диск**: добавить into ramdisk:
-   - `wpa_supplicant` (или дерево уже содержит `FOX_INCLUDE_WIFI`);
-   - `WCNSS_qcom_cfg.ini` (config WiFi для SM7150 — взять из LineageOS
-     `vendor/qcom/common/wlan` или из `proprietary_vendor_xiaomi_sm6150`);
-   - скрипты подъёма интерфейса (`init.recovery.qcom.rc` + `wifi.sh`/`rfkill`).
-2. **BoardConfig.mk**: включить
-   `FOX_INCLUDE_WIFI := true` (название переменной зависит от версии OrangeFox;
-   в новом фоксе это `OF_USE_WIFI` / `FOX_INCLUDE_WIFI`), при необходимости
-   `TARGET_USES_WLAN := true`.
-3. **Manifest/vintf**: включить нужные HIDL/AIDL-манифесты.
-4. Тест: зайти в恢复 → Settings → Internet, подключиться к WiFi,
-   проверить `ping`/загрузку страницы через встроенный загрузчик.
+**Критично:** WiFi + браузер — **не флаг**. OrangeFox compile-ит WLAN-страницу
+и `wpa_supplicant` только в ветке `bootable/Recovery` `*_wifidev`, которая
+существует **только для `fox_16.0`** (`fox_12.1_wifidev` **нет**). WiFi на
+`fox_12.1` невозможно — используется `fox_16.0_wifidev` (этот порт уже
+fox_16.0 / R12).
+
+1. **Локальный manifest** (`device/xiaomi/davinci/fox_16.0_wifi.xml`):
+   `<extend-project name="bootable/Recovery" revision="refs/heads/fox_16.0_wifidev"/>`.
+   Копировать в `.repo/local_manifests/` перед sync.
+2. **RAM-диск** (WCN39xx / SM7150, не qca6390 из munch):
+   - `wpa_supplicant` — предоставляет **wifidev-ветка** bootable/Recovery;
+   - `WCNSS_qcom_cfg.ini` — `recovery/root/system/etc/firmware/wlan/qca_cld/wcn39xx/`;
+   - `cnss2.ko` + `qca_cld3_wcn39xx.ko` — device-specific, через `wifi/extract_wifi.sh`;
+   - скрипты: `wifi-start.sh` (insmod cnss2 → qca_cld3_wcn39xx), `wifi-cnss-start.sh`,
+     `davinci-wpa-cli.sh`;
+   - `wpa_supplicant.conf` → `/tmp/recovery/sockets`.
+3. **`init.recovery.qcom.rc`**: службы `wifi-qrtr`/`wifi-cnss`/`wifi-prepare`/
+   `wpa_supplicant` + `on property:sys.fox.wlan.up=1`.
+4. **`recovery.fstab`**: монт `persist` (wlan_mac.bin) + `firmware_mnt`.
+5. **Флаги**: `OF_ENABLE_WLAN := 1` в `twrp_davinci.mk`, `FOX_ENABLE_WLAN`/
+   `OF_ENABLE_WLAN` в `vendorsetup.sh`.
+6. Тест: recovery → Settings → WLAN → подключиться → `http://<ip>:2022`.
 
 ## Фаза 2. WebUI (браузерный интерфейс)
 
-OrangeFox имеет WebUI — recovery отдаёт UI по HTTP, телефон открывается в браузере
-(с компьютера или с телефона через встроенный «browser»).
+OrangeFox отдаёт UI по HTTP; телефон/компьютер открывает recovery в браузере.
 
-1. Включить в `device.mk`/`BoardConfig.mk`:
-   - `FOX_INCLUDE_WEBUI := true` (ключ зависит от версии; в новейших —
-     `OF_USE_WEBUI`);
-   - если требуется — запустить `webserver` (`FOX_INCLUDE_WEBSERVER`).
-2. Включить интернет-функции WebUI: download, install, backup.
-3. Тест: подключиться к WiFi, узнать IP recovery, открыть в браузере
-   `http://<ip-реcovery>:2022` (порт зависит от настроек), проверить UI,
-   установку ZIP через браузер.
+1. WebUI входит в **wifidev-ветку** bootable/Recovery — включается тем же
+   `fox_16.0_wifi.xml` manifestом (не отдельным флагом).
+2. Включить интернет-функции WebUI: download, install, backup (в настройках
+   OrangeFox / WebUI).
+3. Тест: подключиться к WiFi, узнать IP recovery, открыть
+   `http://<ip-реcovery>:2022` в браузере, проверить UI и установку ZIP.
 
 ## Фаза 3. Загрузка прошивок в рекавери
 

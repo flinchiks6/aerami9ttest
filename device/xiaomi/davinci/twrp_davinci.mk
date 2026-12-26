@@ -14,3 +14,8 @@ PRODUCT_NAME := twrp_davinci
 PRODUCT_BRAND := Xiaomi
 PRODUCT_MODEL := Mi 9T
 PRODUCT_MANUFACTURER := Xiaomi
+
+# Wi-Fi / WebUI (WCN39xx). Requires bootable/Recovery on the fox_16.0_wifidev
+# branch via the fox_16.0_wifi.xml local manifest. This flag enables the
+# OrangeFox WLAN page; the wifidev branch provides the page + wpa_supplicant.
+OF_ENABLE_WLAN := 1

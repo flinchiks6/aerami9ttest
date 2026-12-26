@@ -200,6 +200,17 @@ OF_CLOCK_POS := 1
 OF_QUICK_BACKUP_LIST := /boot;/data;
 
 # ---------------------------------------------------------------------------
+# Wi-Fi / WebUI (WCN39xx, SM7150).
+# WiFi + browser is NOT a build-flag toggle: OrangeFox compiles the WLAN page
+# and wpa_supplicant into the fox_16.0_wifidev branch of bootable/Recovery
+# (there is no fox_12.1_wifidev branch). Enable via the fox_16.0_wifi.xml
+# local manifest + OF_ENABLE_WLAN in twrp_davinci.mk. WCN39xx kernel modules
+# (cnss2.ko, qca_cld3_wcn39xx.ko) + firmware blobs are device-specific and are
+# staged into recovery/root/system via wifi/extract_wifi.sh.
+# persist + firmware are mounted for wlan_mac.bin and WCN39xx firmware.
+# (BOARD_ROOT_EXTRA_FOLDERS already includes bluetooth dsp firmware persist)
+
+# ---------------------------------------------------------------------------
 # Winter theme overlay (red -> white -> blue gradient splash + frost UI).
 # The stock portrait_hdpi theme is staged into /twres during the build;
 # overlay our winter files on top so they win regardless of copy order.

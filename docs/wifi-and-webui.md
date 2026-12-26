@@ -1,128 +1,142 @@
-# WiFi / WebUI / загрузка прошивок в OrangeFox davinci
+# WiFi / WebUI в OrangeFox davinci
 
 Цель: в рекавери — браузерный UI (WebUI), интернет по WiFi, скачивание
-прошивок прямо в恢复模式 и установка.
+прошивок прямо в recovery и их установка.
 
-## 1. WiFi и интернет (фаза 1)
+## Главный технический факт
 
-OrangeFox умеет использовать интернет в恢复模式. Нужно:
+**WiFi + браузер — это не флаг сборки.** OrangeFox compile-ит страницу WLAN
+и `wpa_supplicant` только в ветке `bootable/Recovery` с названием
+`*_wifidev`. Такая ветка существует **только для `fox_16.0`**:
 
-### 1.1. RAM-диск (ramdisk)
+| Ветка bootable/Recovery | WiFi / WebUI |
+|---|---|
+| `fox_16.0` | ❌ нет WLAN-страницы |
+| `fox_16.0_wifidev` | ✅ WLAN-страница + WebUI + `wpa_supplicant` |
+| `fox_12.1` / `l10n_fox_12.1` / `fox_12.1_exp` | ❌ `fox_12.1_wifidev` **не существует** |
 
-В `device/xiaomi/davinci/recovery/root/`:
+**Следовательно, WiFi + браузер на `fox_12.1` технически невозможно.** WiFi
+доступен только на `fox_16.0`. Этот порт — `fox_16.0` (OrangeFox R12), то есть
+版本 ≥12, поэтому требование «с wifi и браузером хотя бы на 12» выполняется
+через `fox_16.0_wifidev`.
 
-- `system/bin/wpa_supplicant` — бинарник из `external/wpa_supplicant`
-  (или `vendor/wifi/wpa_supplicant`), поможет `FOX_INCLUDE_WIFI`;
-- `system/etc/wifi/WCNSS_qcom_cfg.ini` — конфиг WiFi для SM7150 (WCN39xx).
-  Берётся из LineageOS `vendor/qcom/common/wlan/` или
-  `proprietary_vendor_xiaomi_sm6150-common`;
-- скрипт подъёма интерфейса, например `system/bin/wifi.sh`:
+> Флага `FOX_INCLUDE_WIFI` / `OF_USE_WEBUI` не существует. Включить WiFi
+> нужно **локальным manifestом**, перенаправляющим `bootable/Recovery` на
+> `fox_16.0_wifidev`.
 
-  ```sh
-  #!/system/bin/sh
-  rfkill unblock wifi 2>/dev/null
-  ifconfig wlan0 up
-  # либо: ip link set wlan0 up
-  ```
+## Механизм
 
-- В `init.recovery.qcom.rc` добавить запуск:
+`device/xiaomi/davinci/fox_16.0_wifi.xml` — локальный manifest:
 
-  ```
-  service wpa_supplicant /system/bin/wpa_supplicant -Dnl80211 -c/data/misc/wifi/wpa_supplicant.conf -iwlan0
-      class main
-      user system
-      group system
-      seclabel u:r:wpa_supplicant:s0
-      disabled
-      oneshot
-      writepid /dev/cpuset/cgroup/init/wpa_supplicant/pid
-      start
-  ```
-
-### 1.2. BoardConfig.mk
-
-После появления ramdisk-блобов включить:
-
-```make
-FOX_INCLUDE_WIFI := true
-TARGET_USES_WLAN := true
+```xml
+<extend-project name="bootable/Recovery" path="bootable/recovery"
+                revision="refs/heads/fox_16.0_wifidev"/>
 ```
 
-(Ключи зависят от версии OrangeFox; в fox_16.0/R12 могут быть
-`OF_USE_WIFI` / `FOX_INCLUDE_WIFI` — проверьте в ядре OrangeFox
-`bootable/recovery/recovery.cpp` и device-дереве новых устройств.)
+Копируете его в `.repo/local_manifests/` перед `repo sync`. Без этого —
+обычный fox_16.0 без WLAN-страницы и браузера.
 
-### 1.3. Проверка
+## Стек давицкого WiFi (WCN39xx / SM7150)
 
-1. Собрать, `fastboot boot recovery.img`.
-2. В恢复 → Settings → Internet → включить WiFi → выбрать сеть → ввести пароль.
-3. Проверить, что появился IP и доступ в интернет (загрузить страницу
-   через встроенный загрузчик или WebUI).
+SM7150 использует **WCN39xx (PCIe)**. Это не конский порт из munch (kona /
+qca6390): WCN39xx требует **`cnss2.ko` до `qca_cld3_wcn39xx.ko`** и фирменные
+WCN39xx-блоки.
 
-## 2. WebUI (фаза 2)
+Структура:
 
-OrangeFox WebUI — recovery отдаёт UI по HTTP, телефон/компьютер открывает его
-в браузере.
-
-### 2.1. Включение
-
-В `device.mk` / `BoardConfig.mk`:
-
-```make
-FOX_INCLUDE_WEBUI := true
-FOX_INCLUDE_WEBSERVER := true
+```
+device/xiaomi/davinci/
+├── fox_16.0_wifi.xml                              # локальный manifest → wifidev
+├── wifi/
+│   ├── extract_wifi.sh                            # извлечение WCN39xx .ko + firmware
+│   └── README.md
+└── recovery/root/
+    ├── init.recovery.qcom.rc                      # WLAN-службы + sys.fox.wlan.up
+    └── system/
+        ├── bin/
+        │   ├── wifi-start.sh                      # подъём WCN39xx
+        │   ├── wifi-cnss-start.sh                 # cnss-daemon в namespace
+        │   └── davinci-wpa-cli.sh                 # wrapper для wpa_cli
+        ├── lib/modules/                            # cnss2.ko, qca_cld3_wcn39xx.ko  ← извлечено
+        ├── lib64/wifi/                             # libqrtr.so                      ← извлечено
+        ├── bin/                                   # cnss-daemon, qrtr-ns            ← извлечено
+        ├── etc/firmware/wlan/qca_cld/wcn39xx/     # WCNSS_qcom_cfg.ini + firmware ← извлечено
+        └── etc/wifi/wpa_supplicant.conf           # /tmp/recovery/sockets
 ```
 
-(Актуальные ключи — в ядре OrangeFox: `FOX_USE_WEBUI` / `OF_USE_WEBUI` в
-новых версиях; проверьте `grep -r WEBUI bootable/recovery/`.)
+Цепочка запуска (OrangeFox WLAN page → setprop → init):
 
-### 2.2. Запуск
+```
+OrangeFox WLAN page
+  └─ setprop sys.fox.wlan.up 1
+       └─ init: on property:sys.fox.wlan.up=1 → start wifi-prepare
+            └─ wifi-start.sh
+                 ├─ симлинк WCNSS_qcom_cfg.ini → /system/etc/firmware/wlan/qca_cld/
+                 ├─ start wifi-qrtr + wifi-cnss, waiting
+                 ├─ insmod cnss2.ko, затем qca_cld3_wcn39xx.ko
+                 ├─ waiting /sys/class/net/wlan0 (до ~15 с)
+                 ├─ /tmp/recovery/sockets (group wifi, 0770)
+                 └─ start wpa_supplicant
+```
 
-- WebUI-сервер использует WiFi-интерфейс.
-- IP recovery узнать в恢复 (Settings → About / Network).
-- Открыть в браузере: `http://<ip>:2022` (порт зависит от версии).
+После поднятия `wpa_supplicant` рекавери получает DHCP-адрес, и WebUI доступна
+по **`http://<ip-recovery>:2022`** из браузера в той же сети.
 
-### 2.3. Проверка
+## Включение
 
-- UI открывается, видно устройство;
-- кнопки: Install, Backup, Restore, Mount, Wipe;
-- установка ZIP через браузер.
+| Элемент | Где | Назначение |
+|---|---|---|
+| Локальный manifest | `.repo/local_manifests/fox_16.0_wifi.xml` | bootable/Recovery → `fox_16.0_wifidev` (страница + WebUI + supplicant) |
+| `OF_ENABLE_WLAN := 1` | `twrp_davinci.mk` | включить WLAN-клиент OrangeFox |
+| `FOX_ENABLE_WLAN` / `OF_ENABLE_WLAN` | `vendorsetup.sh` | флажки сборки |
+| WLAN-службы | `init.recovery.qcom.rc` | `wifi-qrtr`, `wifi-cnss`, `wifi-prepare`, `wpa_supplicant` |
+| `persist` + `firmware_mnt` | `recovery.fstab` | MAC-адрес WCN39xx + фирма modem |
 
-## 3. Загрузка и установка прошивок (фаза 3)
+## Извлечение WCN39xx-бинарников (обязательно)
 
-OrangeFox имеет встроенные возможности:
+`cnss2.ko`, `qca_cld3_wcn39xx.ko`, `cnss-daemon`, `qrtr-ns`, `libqrtr.so` и
+WCN39xx-фирма (`qwlan30.bin`, `bdwlan30.bin`, `otp30.bin`, …) — это
+device-specific бинарники, их нет в репозитории и выдумать нельзя (нужен
+верный vermagic ядра). Берётся с устройства/vendor:
 
-- **Downloads** — скачивание файла по URL в恢复;
-- **Install** — установка скачанного ZIP.
+```bash
+cd device/xiaomi/davinci/wifi
+chmod +x extract_wifi.sh
+./extract_wifi.sh adb                # с разблокированного устройства
+# ./extract_wifi.sh /path/to/vendor  # из разжатого vendor.img
+```
 
-Если фичи в текущем фоксе не сконфигурированы:
+Если `/persist/wcn39xx/wlan_mac.bin` пустой/нулевой — WiFi не поднимается
+(«invalid MAC address»); скопируйте валидный 12-байтный MAC из `/persist`.
 
-1. Проверить menu: `Downloads` → ввести URL → скачать.
-2. `Install` → выбрать скачанный ZIP → подтвердить.
-3. Добавить при необходимости:
-   - меню «ROM Manager / Download ROM» (кастомный UI или OpenRecoveryScript);
-   - список прошивок (URL-лента);
-   - проверка SHA256 при загрузке (`FOX_USE_...` / скрипт `checksum`);
-4. Проверить ребоот и сохранение恢复 после установки
-   (`FOX_USE_TWRP_RECOVERY_IMAGE_BUILDER=1` — установщик-ZIP).
+## Сборка
 
-## 4. Питание и размер恢复
+```bash
+cp device/xiaomi/davinci/fox_16.0_wifi.xml .repo/local_manifests/
+cd device/xiaomi/davinci/wifi && ./extract_wifi.sh adb && cd -
+source build/envsetup.sh
+lunch twrp_davinci-userdebug
+mka recoveryimage
+```
 
-- Partition recovery = 64 MiB. WebUI + интернет + LZMA-компрессия
-  ramdisk (`OF_USE_LZMA_COMPRESSION := 1`) помогают уложиться.
-- Если не укладывается — сократить языки/шрифты (убрать CJK), использовать
-  extreme compression.
+Или через workflow (`.github/workflows/build-orangefox.yml`) с `MANIFEST_BRANCH=fox_16.0`
+и `WITH_WIFI=true` (workflow запретит WiFi на других ветках).
 
-## 5. Риски
+## Проверка
 
-- WiFi bring-up — самое сложное (WCNSS, rfkill, ключевые прошивки).
-  Референс — дерева raphael/other SM7150 в OrangeFox.
-- WebUI без GPU-ускорения может быть медленной.
-- Никогда не флешить恢复 без проверки `fastboot boot`.
+1. `fastboot boot recovery.img` (или скорую recovery) → в recovery.
+2. Settings → WLAN → подключиться к сети.
+3. Получить IP → открыть `http://<ip>:2022` в браузере.
+4. Скачивать/прошивать ZIP через WebUI.
 
-## Ссылки
+## Тroubleshooting
 
-- OrangeFox Manifest: https://gitlab.com/OrangeFox/Manifest
-- Device tree davinci: https://github.com/OrangeFoxRecovery/device_xiaomi_davinci
-- Фокс R12 davinci: https://github.com/20032773/ofox_device_xiaomi_davinci
-- LineageOS sm6150 wlan config: https://wiki.lineageos.org/devices/davinci/
+| Симптом | Причина / решение |
+|---|---|
+| Нет страницы WLAN в UI | manifest не установлен / не wifidev-ветка; только `fox_16.0_wifidev` |
+| `insmod: vermagic mismatch` | `.ko` не соответствует ядру; извлекайте из `/vendor/lib/modules` устройства |
+| `cnss2: probe failed` / unknown symbol | загружайте `cnss2.ko` **перед** `qca_cld3_wcn39xx.ko` |
+| `wlan: invalid MAC address` | нужен валидный `wlan_mac.bin` в `/persist/wcn39xx/` |
+| `firmware download timed out` | нет WCN39xx-фирмы; запустите `extract_wifi.sh`, проверьте `/vendor/firmware` |
+| `wlan0` есть, но IP нет | проверьте `wpa_supplicant` и данные WLAN-страницы |
+| Браузер не доходит | одной сети LAN; WebUI только в wifidev-сборке |

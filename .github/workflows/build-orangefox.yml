@@ -30,6 +30,11 @@ on:
         - recovery
         - boot
         - vendorboot
+      WITH_WIFI:
+        description: 'Enable Wi-Fi + WebUI (requires fox_16.0; no fox_12.1_wifidev exists)'
+        required: true
+        default: 'true'
+        type: boolean
       RUNNER:
         description: 'Runner (use self-hosted with >=35GB free for fox_16.0)'
         required: true
@@ -87,6 +92,18 @@ jobs:
         cp -a ${GITHUB_WORKSPACE}/device/xiaomi/davinci/. "$DEVICE_PATH/"
         # Local manifest: pins util-linux to fix the Soong clash on fox_16.0
         cp -a ${GITHUB_WORKSPACE}/device/xiaomi/davinci/local_manifests/. .repo/local_manifests/
+        # Wi-Fi / WebUI: the WLAN page + wpa_supplicant live in the fox_16.0_wifidev
+        # branch of bootable/Recovery. There is NO fox_12.1_wifidev, so Wi-Fi only
+        # works on fox_16.0. Install the override manifest only when requested and
+        # the manifest branch is fox_16.0.
+        if [ "${{ inputs.WITH_WIFI }}" = "true" ]; then
+          if [ "${{ inputs.MANIFEST_BRANCH }}" != "fox_16.0" ]; then
+            echo "::error::Wi-Fi + WebUI requires the fox_16.0 manifest (no fox_12.1_wifidev branch exists). Disable WITH_WIFI or use fox_16.0."
+            exit 1
+          fi
+          cp -f ${GITHUB_WORKSPACE}/device/xiaomi/davinci/fox_16.0_wifi.xml .repo/local_manifests/fox_16.0_wifi.xml
+          echo "Wi-Fi + WebUI manifest installed (bootable/Recovery -> fox_16.0_wifidev)."
+        fi
 
     - name: Prune for ~35 GB build limit
       run: |

@@ -34,6 +34,12 @@ if [ "$1" = "$FDEVICE" -o "$FOX_BUILD_DEVICE" = "$FDEVICE" ]; then
     export FOX_USE_SED_BINARY=1
     export FOX_ENABLE_APP_MANAGER=1
     export FOX_DELETE_AROMAFM=1
+    # Wi-Fi / WebUI (WCN39xx). The WLAN page itself comes from the
+    # fox_16.0_wifidev branch of bootable/Recovery (no fox_12.1_wifidev exists),
+    # enabled via the fox_16.0_wifi.xml local manifest. These flags turn on the
+    # OrangeFox WLAN client + Web server.
+    export FOX_ENABLE_WLAN=1
+    export OF_ENABLE_WLAN=1
     export OF_USE_GREEN_LED=0
     export OF_FLASHLIGHT_ENABLE=0
     export OF_ALLOW_DISABLE_NAVBAR=0

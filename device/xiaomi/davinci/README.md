@@ -74,6 +74,17 @@
 | `recovery/root/` | ramdisk: init.rc, fstab, flags, vendor-бинарники, зимняя тема |
 | `extract-files.sh` | обновление ядра/vendor-блобов из LineageOS recovery |
 | `local_manifests/davinci.xml` | фикс util-linux для fox_16.0 |
+| `fox_16.0_wifi.xml` | локальный manifest → bootable/Recovery на `fox_16.0_wifidev` (WiFi+WebUI) |
+| `wifi/` | извлечение WCN39xx (.ko/фирма) + документация (`wifi/README.md`) |
+
+## WiFi / WebUI
+
+WiFi + браузер включаются локальным manifestом `fox_16.0_wifi.xml`
+(bootable/Recovery → `fox_16.0_wifidev`). **WiFi работает только на `fox_16.0`** —
+ветка `fox_12.1_wifidev` не существует. Стек — WCN39xx/SM7150: `wifi-start.sh`
+(`cnss2.ko` → `qca_cld3_wcn39xx.ko`), `wifi-cnss-start.sh`, `davinci-wpa-cli.sh`,
+WCNSS-конфиг, `wpa_supplicant.conf`. WCN39xx-модули/фирма — device-specific,
+извлекайте через `wifi/extract_wifi.sh adb`. Подробности: `docs/wifi-and-webui.md`.
 
 ## Ссылки
 
