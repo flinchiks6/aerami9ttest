@@ -141,7 +141,11 @@ jobs:
         ls -la device/xiaomi/${{ inputs.DEVICE_NAME }}/AndroidProducts.mk || true
         find device vendor -name AndroidProducts.mk 2>/dev/null | head || true
         echo "=== lunch ==="
-        lunch twrp_${{ inputs.DEVICE_NAME }}-eng > /tmp/lunch.log 2>&1 || { echo "::error::lunch twrp_${{ inputs.DEVICE_NAME }}-eng FAILED. Output:"; sed 's/^/::error::/' /tmp/lunch.log; exit 1; }
+        # Android 14+ lunch requires <product>-<release>-<variant>. OrangeFox fox_16.0
+        # documents release bp2a; fall back to the universal trunk_staging default.
+        lunch twrp_${{ inputs.DEVICE_NAME }}-bp2a-eng > /tmp/lunch.log 2>&1 || \
+          lunch twrp_${{ inputs.DEVICE_NAME }}-trunk_staging-eng >> /tmp/lunch.log 2>&1 || \
+          { echo "::error::lunch twrp_${{ inputs.DEVICE_NAME }}-<release>-eng FAILED. Output:"; sed 's/^/::error::/' /tmp/lunch.log; exit 1; }
         cat /tmp/lunch.log
         echo "=== mka ==="
         mka adbd ${{ inputs.BUILD_TARGET }}image -j2 > /tmp/build.log 2>&1 || { echo "::error::mka FAILED. Last 80 lines:"; tail -80 /tmp/build.log | sed 's/^/::error::/'; exit 1; }
