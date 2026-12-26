@@ -136,7 +136,15 @@ jobs:
         export CCACHE_EXEC=/usr/bin/ccache
         ccache -M 4G 2>/dev/null || true
         lunch twrp_${{ inputs.DEVICE_NAME }}-eng
-        mka adbd ${{ inputs.BUILD_TARGET }}image -j2
+        echo "Disk before build:"
+        df -h . | tail -1
+        if ! mka adbd ${{ inputs.BUILD_TARGET }}image -j2 > /tmp/build.log 2>&1; then
+          echo "::error::Build FAILED. Last 60 lines of /tmp/build.log:"
+          tail -60 /tmp/build.log | while IFS= read -r line; do echo "::error::$line"; done
+          exit 1
+        fi
+        echo "Build succeeded."
+        tail -5 /tmp/build.log
 
     - name: Collect artifacts
       run: |
