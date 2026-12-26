@@ -144,8 +144,8 @@ jobs:
           echo "=== lunch output ==="
           lunch twrp_${{ inputs.DEVICE_NAME }}-eng || exit 92
           mka adbd ${{ inputs.BUILD_TARGET }}image -j2
-        ) > /tmp/build.log 2>&1
-        rc=$?
+        ) > /tmp/build.log 2>&1 || rc=$?
+        rc=${rc:-0}
         echo "Build step exit code: $rc"
         if [ "$rc" -ne 0 ]; then
           echo "::error::Build FAILED (exit $rc). Last 60 lines of /tmp/build.log:"
