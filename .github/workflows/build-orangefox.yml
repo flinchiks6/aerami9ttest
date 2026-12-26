@@ -124,34 +124,27 @@ jobs:
 
     - name: Build OrangeFox (Winter Edition)
       run: |
-        (
-          cd ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ inputs.MANIFEST_BRANCH }} || exit 90
-          source build/envsetup.sh || exit 91
-          export ALLOW_MISSING_DEPENDENCIES=true
-          export FOX_USE_TWRP_RECOVERY_IMAGE_BUILDER=1
-          # Fit-in-35GB: drastic size reduction + LZMA ramdisk compression + limited
-          # parallelism to keep peak disk and memory low.
-          export OF_USE_LZMA_COMPRESSION=1
-          export FOX_DRASTIC_SIZE_REDUCTION=1
-          export USE_CCACHE=1
-          export CCACHE_EXEC=/usr/bin/ccache
-          ccache -M 4G 2>/dev/null || true
-          echo "Disk before build:"
-          df -h . | tail -1
-          echo "=== AndroidProducts.mk discovery ==="
-          ls -la device/xiaomi/${{ inputs.DEVICE_NAME }}/AndroidProducts.mk || true
-          find device vendor -name AndroidProducts.mk 2>/dev/null | head || true
-          echo "=== lunch output ==="
-          lunch twrp_${{ inputs.DEVICE_NAME }}-eng || exit 92
-          mka adbd ${{ inputs.BUILD_TARGET }}image -j2
-        ) > /tmp/build.log 2>&1 || rc=$?
-        rc=${rc:-0}
-        echo "Build step exit code: $rc"
-        if [ "$rc" -ne 0 ]; then
-          echo "::error::Build FAILED (exit $rc). Last 60 lines of /tmp/build.log:"
-          tail -60 /tmp/build.log | while IFS= read -r line; do echo "::error::$line"; done
-          exit 1
-        fi
+        cd ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ inputs.MANIFEST_BRANCH }} || { echo "::error::Cannot cd into build tree"; exit 1; }
+        source build/envsetup.sh || { echo "::error::Failed to source build/envsetup.sh"; exit 1; }
+        export ALLOW_MISSING_DEPENDENCIES=true
+        export FOX_USE_TWRP_RECOVERY_IMAGE_BUILDER=1
+        # Fit-in-35GB: drastic size reduction + LZMA ramdisk compression + limited
+        # parallelism to keep peak disk and memory low.
+        export OF_USE_LZMA_COMPRESSION=1
+        export FOX_DRASTIC_SIZE_REDUCTION=1
+        export USE_CCACHE=1
+        export CCACHE_EXEC=/usr/bin/ccache
+        ccache -M 4G 2>/dev/null || true
+        echo "Disk before build:"
+        df -h . | tail -1
+        echo "=== AndroidProducts.mk discovery ==="
+        ls -la device/xiaomi/${{ inputs.DEVICE_NAME }}/AndroidProducts.mk || true
+        find device vendor -name AndroidProducts.mk 2>/dev/null | head || true
+        echo "=== lunch ==="
+        lunch twrp_${{ inputs.DEVICE_NAME }}-eng > /tmp/lunch.log 2>&1 || { echo "::error::lunch twrp_${{ inputs.DEVICE_NAME }}-eng FAILED. Output:"; sed 's/^/::error::/' /tmp/lunch.log; exit 1; }
+        cat /tmp/lunch.log
+        echo "=== mka ==="
+        mka adbd ${{ inputs.BUILD_TARGET }}image -j2 > /tmp/build.log 2>&1 || { echo "::error::mka FAILED. Last 80 lines:"; tail -80 /tmp/build.log | sed 's/^/::error::/'; exit 1; }
         echo "Build succeeded."
         tail -5 /tmp/build.log
 
