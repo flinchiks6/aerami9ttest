@@ -149,11 +149,12 @@ jobs:
         cat /tmp/lunch.log
         echo "=== mka ==="
         # GitHub-hosted runners have ~7 GB RAM; compiling Soong Go host binaries
-        # (esp. soong-art) triggers the OOM killer. Cap Go memory AND parallelism
-        # (GOMAXPROCS=1) so parallel `go build` invocations don't exceed RAM.
-        export GOMEMLIMIT=2500MiB
+        # triggers the OOM killer. Cap Go memory, parallelism, and packages
+        # (-p=1) so parallel `go build` invocations stay under RAM.
+        export GOMEMLIMIT=2000MiB
         export GOGC=50
         export GOMAXPROCS=1
+        export GOFLAGS=-p=1
         mka adbd ${{ inputs.BUILD_TARGET }}image -j1 > /tmp/build.log 2>&1 || { echo "::error::mka FAILED. Last 80 lines:"; tail -80 /tmp/build.log | sed 's/^/::error::/'; exit 1; }
         echo "Build succeeded."
         tail -5 /tmp/build.log
