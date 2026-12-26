@@ -124,7 +124,7 @@ jobs:
 
     - name: Build OrangeFox (Winter Edition)
       run: |
-        {
+        (
           cd ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ inputs.MANIFEST_BRANCH }} || exit 90
           source build/envsetup.sh || exit 91
           export ALLOW_MISSING_DEPENDENCIES=true
@@ -138,14 +138,18 @@ jobs:
           ccache -M 4G 2>/dev/null || true
           echo "Disk before build:"
           df -h . | tail -1
+          echo "=== AndroidProducts.mk discovery ==="
+          ls -la device/xiaomi/${{ inputs.DEVICE_NAME }}/AndroidProducts.mk || true
+          find device vendor -name AndroidProducts.mk 2>/dev/null | head || true
+          echo "=== lunch output ==="
           lunch twrp_${{ inputs.DEVICE_NAME }}-eng || exit 92
           mka adbd ${{ inputs.BUILD_TARGET }}image -j2
-        } > /tmp/build.log 2>&1
+        ) > /tmp/build.log 2>&1
         rc=$?
         echo "Build step exit code: $rc"
         if [ "$rc" -ne 0 ]; then
-          echo "::error::Build FAILED (exit $rc). Last 70 lines of /tmp/build.log:"
-          tail -70 /tmp/build.log | while IFS= read -r line; do echo "::error::$line"; done
+          echo "::error::Build FAILED (exit $rc). Last 60 lines of /tmp/build.log:"
+          tail -60 /tmp/build.log | while IFS= read -r line; do echo "::error::$line"; done
           exit 1
         fi
         echo "Build succeeded."
