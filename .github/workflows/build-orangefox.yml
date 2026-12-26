@@ -1,0 +1,152 @@
+name: OrangeFox - Build (davinci, Winter Edition)
+
+# Build workflow adapted from the flinchiks6/OrangeFox-Action-Builder template
+# (credits: TeamWin, OrangeFox, azwhikaru Recovery Builder Template).
+# Adapted for Xiaomi Mi 9T (davinci): fox_16.0 manifest, local device tree,
+# winter theme, and disk-pruning to fit a ~35 GB build limit.
+
+on:
+  workflow_dispatch:
+    inputs:
+      MANIFEST_BRANCH:
+        description: 'OrangeFox Manifest Branch'
+        required: true
+        default: 'fox_16.0'
+        type: choice
+        options:
+        - fox_16.0
+        - 12.1
+        - 11.0
+      DEVICE_NAME:
+        description: 'Device codename'
+        required: true
+        default: 'davinci'
+      BUILD_TARGET:
+        description: 'Build target'
+        required: true
+        default: 'recovery'
+        type: choice
+        options:
+        - recovery
+        - boot
+        - vendorboot
+      RUNNER:
+        description: 'Runner (use self-hosted with >=35GB free for fox_16.0)'
+        required: true
+        default: 'ubuntu-22.04'
+        type: choice
+        options:
+        - ubuntu-22.04
+        - self-hosted
+
+permissions:
+  contents: read
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  build:
+    name: Build OrangeFox for ${{ inputs.DEVICE_NAME }}
+    runs-on: ${{ inputs.RUNNER }}
+    steps:
+    - name: Checkout (device tree + winter theme)
+      uses: actions/checkout@v4
+
+    - name: Clean-up runner
+      uses: rokibhasansagar/slimhub_actions@main
+
+    - name: Swap space
+      uses: pierotofy/set-swap-space@master
+      with:
+        swap-size-gb: 24
+
+    - name: Build environment
+      run: |
+        sudo apt install aria2 -y
+        git clone https://gitlab.com/OrangeFox/misc/scripts.git -b master
+        cd scripts
+        sudo bash setup/android_build_env.sh
+
+    - name: Set-up manifest
+      run: |
+        mkdir -p ${GITHUB_WORKSPACE}/OrangeFox
+        cd ${GITHUB_WORKSPACE}/OrangeFox
+        git config --global user.name "${GITHUB_ACTOR}"
+        git config --global user.email "${GITHUB_ACTOR_ID}+${GITHUB_ACTOR}@users.noreply.github.com"
+        git clone https://gitlab.com/OrangeFox/sync.git -b master
+        cd sync
+        ./orangefox_sync.sh --branch ${{ inputs.MANIFEST_BRANCH }} --path ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ inputs.MANIFEST_BRANCH }}
+
+    - name: Place device tree (local, with winter theme + manifest fix)
+      run: |
+        cd ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ inputs.MANIFEST_BRANCH }}
+        DEVICE_PATH="device/xiaomi/${{ inputs.DEVICE_NAME }}"
+        mkdir -p "$DEVICE_PATH" .repo/local_manifests
+        # Local device tree (BoardConfig, ramdisk, winter theme in recovery/root/twres)
+        cp -a ${GITHUB_WORKSPACE}/device/xiaomi/davinci/. "$DEVICE_PATH/"
+        # Local manifest: pins util-linux to fix the Soong clash on fox_16.0
+        cp -a ${GITHUB_WORKSPACE}/device/xiaomi/davinci/local_manifests/. .repo/local_manifests/
+
+    - name: Prune for ~35 GB build limit
+      run: |
+        cd ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ inputs.MANIFEST_BRANCH }}
+        echo "Disk before pruning:"
+        df -h .
+        # mka only needs the checked-out working tree, not git objects/history.
+        rm -rf .repo/projects/*/.git 2>/dev/null || true
+        rm -rf .repo/repo 2>/dev/null || true
+        echo "Disk after pruning:"
+        df -h .
+
+    - name: Build OrangeFox (Winter Edition)
+      run: |
+        cd ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ inputs.MANIFEST_BRANCH }}
+        source build/envsetup.sh
+        export ALLOW_MISSING_DEPENDENCIES=true
+        export FOX_USE_TWRP_RECOVERY_IMAGE_BUILDER=1
+        # Fit-in-35GB: drastic size reduction + LZMA ramdisk compression + limited
+        # parallelism to keep peak disk and memory low.
+        export OF_USE_LZMA_COMPRESSION=1
+        export FOX_DRASTIC_SIZE_REDUCTION=1
+        export USE_CCACHE=1
+        export CCACHE_EXEC=/usr/bin/ccache
+        ccache -M 4G 2>/dev/null || true
+        lunch twrp_${{ inputs.DEVICE_NAME }}-eng
+        mka adbd ${{ inputs.BUILD_TARGET }}image -j2
+
+    - name: Collect artifacts
+      run: |
+        cd ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ inputs.MANIFEST_BRANCH }}/out/target/product/${{ inputs.DEVICE_NAME }}
+        dest="${GITHUB_WORKSPACE}/artifacts"
+        mkdir -p "$dest"
+        # Keep only the final image + installer zip; drop intermediates.
+        rm -rf obj recovery_obj recovery_ramdisk 2>/dev/null || true
+        test -s recovery.img
+        size=$(stat -c %s recovery.img)
+        if (( size > 67108864 )); then
+          echo "recovery.img exceeds 64 MiB: $size bytes" >&2; exit 1
+        fi
+        cp recovery.img "$dest/"
+        shopt -s nullglob
+        zips=(OrangeFox-*-${{ inputs.DEVICE_NAME }}*.zip FOX-*-${{ inputs.DEVICE_NAME }}*.zip twrp_*-${{ inputs.DEVICE_NAME }}*.zip)
+        if (( ${#zips[@]} == 0 )); then
+          echo "No installer ZIP produced; check the build log." >&2; exit 1
+        fi
+        for f in "${zips[@]}"; do
+          unzip -t "$f" >/dev/null
+          unzip -Z1 "$f" > "$dest/.ziplist"
+          grep -qx 'META-INF/com/google/android/update-binary' "$dest/.ziplist"
+          grep -qx 'recovery.img' "$dest/.ziplist"
+          cp "$f" "$dest/"
+        done
+        rm -f "$dest/.ziplist"
+        (cd "$dest" && sha256sum ./* > SHA256SUMS)
+
+    - name: Upload artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: orangefox-${{ inputs.DEVICE_NAME }}-winter-${{ github.run_id }}
+        path: ${{ github.workspace }}/artifacts/
+        if-no-files-found: error
+        retention-days: 14

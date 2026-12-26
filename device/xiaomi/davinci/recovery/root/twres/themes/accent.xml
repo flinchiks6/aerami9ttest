@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<!--
+    Winter accent theme for OrangeFox davinci.
+    Overrides /twres/themes/accent.xml from the stock portrait_hdpi theme.
+    All image resources stay identical (they are tinted at load time);
+    only the accent colour variables change to a frosty winter blue.
+-->
+<recovery>
+	<resources>
+		<!-- Controls -->
+		<image name="radio_true" filename="DFox/Controls/radio_true_d" retainaspect="1"/>
+		<image name="checkbox_true" filename="DFox/Controls/checkbox_true_d" retainaspect="1"/>
+		<image name="slider_used" filename="DFox/Controls/slider_used"/>
+		<image name="handle" filename="DFox/Controls/handle" retainaspect="1"/>
+		<image name="handle_h" filename="DFox/Controls/handle_h" retainaspect="1"/>
+		<image name="handle_h_classic" filename="DFox/Controls/handle_h_classic" retainaspect="1"/>
+
+		<!-- Info -->
+		<image name="icon_info" filename="DFox/Info/icon_info" retainaspect="1"/>
+
+		<!-- Keyboard -->
+		<image name="enter" filename="DFox/Keyboard/enter" retainaspect="1"/>
+		<image name="enter_new" filename="DFox/Keyboard/enter_new" retainaspect="1"/>
+		<image name="enter_num_new" filename="DFox/Keyboard/enter_num_new" retainaspect="1"/>
+	</resources>
+	<variables>
+		<!-- Winter frost accent: icy blue -->
+		<variable name="accent" value="#4DA3FF"/>
+		<variable name="theme_accent_light" value="#7CC0FF"/>
+		<variable name="theme_accent_dark" value="#2A7FE0"/>
+		<variable name="theme_accent" value="Frost"/>
+	</variables>
+</recovery>

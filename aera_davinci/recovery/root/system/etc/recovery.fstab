@@ -1,7 +1,0 @@
-# Android fstab file — base entries only.
-# merge-fstab.sh appends either recovery-fbev1.fstab or recovery-fbev2.fstab
-# (and the matching twrp-*.flags) at "on fs", depending on whether the ROM
-# uses legacy partitions (stock MIUI) or retrofit dynamic partitions.
-
-#<src>                                  <mnt_point>     <type>      <mnt_flags and options>                                          <fs_mgr_flags>
-/dev/block/bootdevice/by-name/misc      /misc           emmc        defaults                                                         defaults

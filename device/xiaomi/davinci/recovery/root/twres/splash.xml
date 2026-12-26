@@ -1,0 +1,59 @@
+<?xml version="1.0"?>
+<!--
+    Winter splash for OrangeFox davinci.
+    Overrides /twres/splash.xml from the stock portrait_hdpi theme.
+    Red -> white -> blue winter gradient with a frosted snowflake logo.
+-->
+<recovery>
+	<details>
+		<resolution width="1080" />
+		<themeversion>3</themeversion>
+	</details>
+
+	<resources>
+		<image name="splash_bg" filename="winter/background" retainaspect="1"/>
+		<image name="splash_logo" filename="winter/snowflake" retainaspect="1"/>
+		<font name="of" filename="EuclidFlex-Medium.ttf" size="64"/>
+		<font name="recovery" filename="EuclidFlex-Regular.ttf" size="52"/>
+		<font name="edition" filename="EuclidFlex-Regular.ttf" size="40"/>
+	</resources>
+
+	<variables>
+		<variable name="logo_y" value="%screen_h%-720"/>
+		<variable name="of_y" value="%screen_h%-400"/>
+		<variable name="rec_y" value="%screen_h%-320"/>
+		<variable name="ed_y" value="%screen_h%-240"/>
+	</variables>
+
+	<pages>
+		<page name="splash">
+			<!-- Full-bleed winter gradient background image (red->white->blue) -->
+			<image>
+				<image resource="splash_bg"/>
+				<placement x="540" y="%center_y%" placement="4" w="1080" h="%screen_h%"/>
+			</image>
+
+			<!-- Frosted snowflake logo -->
+			<image>
+				<image resource="splash_logo"/>
+				<placement x="540" y="%logo_y" placement="4"/>
+			</image>
+
+			<text style="menu_text">
+				<placement x="540" y="%of_y" placement="4"/>
+				<font resource="of" color="#FFFFFF"/>
+				<text>OrangeFox</text>
+			</text>
+			<text style="menu_text">
+				<placement x="540" y="%rec_y" placement="4"/>
+				<font resource="recovery" color="#FFFFFF"/>
+				<text>Recovery</text>
+			</text>
+			<text style="menu_text">
+				<placement x="540" y="%ed_y" placement="4"/>
+				<font resource="edition" color="#DCE9FF"/>
+				<text>Winter Edition</text>
+			</text>
+		</page>
+	</pages>
+</recovery>
