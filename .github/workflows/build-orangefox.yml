@@ -58,8 +58,16 @@ jobs:
     - name: Checkout (device tree + winter theme)
       uses: actions/checkout@v4
 
-    - name: Clean-up runner
+    - name: Clean-up runner (slimhub — free disk, keep Android toolchain)
       uses: rokibhasansagar/slimhub_actions@main
+      with:
+        # Keep the toolchain the Android/Soong build needs; slimhub removes the
+        # bulk (browsers, docker, node, php, cloud CLIs, homebrew, ...) so the
+        # build + 24 GB swap fit on the runner disk.
+        retain: "java_tools,toolcache_go,rust,compiler_all"
+
+    - name: Disk after slimhub
+      run: df -h .
 
     - name: Swap space
       uses: pierotofy/set-swap-space@master
@@ -148,9 +156,13 @@ jobs:
           { echo "::error::lunch twrp_${{ inputs.DEVICE_NAME }}-<release>-eng FAILED. Output:"; sed 's/^/::error::/' /tmp/lunch.log; exit 1; }
         cat /tmp/lunch.log
         echo "=== mka ==="
-        # GitHub-hosted runners have ~7 GB RAM; compiling Soong Go host binaries
-        # triggers the OOM killer. Cap Go memory, parallelism, and packages
-        # (-p=1) so parallel `go build` invocations stay under RAM.
+        mem_gb=$(free -g 2>/dev/null | awk '/^Mem:/{print $2}')
+        echo "Runner RAM: ${mem_gb} GB"
+        if [ -n "$mem_gb" ] && [ "$mem_gb" -lt 12 ]; then
+          echo "::warning::Runner has ${mem_gb} GB RAM. Building the OrangeFox Soong host toolchain needs >=16 GB; on low-RAM runners the build is OOM-killed mid-compile (no error, log ends at a 'compile' step). Use a self-hosted runner with >=16 GB RAM (and >=35 GB disk) for a reliable build."
+        fi
+        # Cap Go memory/parallelism so low-RAM runners have a chance; not a
+        # substitute for >=16 GB RAM.
         export GOMEMLIMIT=2000MiB
         export GOGC=50
         export GOMAXPROCS=1
