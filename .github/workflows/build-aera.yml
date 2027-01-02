@@ -1,0 +1,286 @@
+name: AERA Recovery - Build (davinci)
+
+# AERA Recovery (Android 16) build for Xiaomi Mi 9T (davinci).
+# Manifest: AERA-Recovery/android_manifest (branch aera-16.0).
+# Combines the proven hosted-runner recipe (slimhub, dynamic swap, Soong sandbox
+# disable, GOMEMLIMIT/GOGC forwarding) with the AERA sync/build flow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      MANIFEST_BRANCH:
+        description: 'AERA manifest branch'
+        required: true
+        default: 'aera-16.0'
+        type: choice
+        options:
+          - aera-16.0
+      BUILD_VARIANT:
+        description: 'Lunch build variant'
+        required: true
+        default: 'eng'
+        type: choice
+        options:
+          - eng
+          - userdebug
+      DEVICE_NAME:
+        description: 'Device codename'
+        required: true
+        default: 'davinci'
+
+permissions:
+  contents: write
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  build:
+    name: Build AERA Recovery for ${{ inputs.DEVICE_NAME }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    steps:
+    - name: Checkout (device tree)
+      uses: actions/checkout@v4
+
+    - name: Clean-up runner (slimhub — free disk, keep Android toolchain)
+      uses: rokibhasansagar/slimhub_actions@main
+      with:
+        retain: "java_tools,toolcache_go,rust,compiler_all"
+
+    - name: Disk after slimhub
+      run: df -h .
+
+    - name: Swap space (dynamic, disk-aware)
+      run: |
+        set -e
+        avail_gb=$(df -BG --output=avail . | tail -n 1 | tr -dc '0-9')
+        swap_gb=$((avail_gb - 6))
+        [ "$swap_gb" -gt 16 ] && swap_gb=16
+        [ "$swap_gb" -ge 4 ] || swap_gb=4
+        echo "Allocating ${swap_gb}G swapfile (disk avail: ${avail_gb}G)"
+        sudo swapoff -a 2>/dev/null || true
+        sudo rm -f /swapfile
+        sudo fallocate -l "${swap_gb}G" /swapfile 2>/dev/null || \
+          sudo dd if=/dev/zero of=/swapfile bs=1M count=$((swap_gb * 1024)) status=none
+        sudo chmod 600 /swapfile
+        sudo mkswap /swapfile >/dev/null
+        sudo swapon /swapfile
+        free -h
+        df -h . | tail -1
+
+    - name: Build environment
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
+          git gnupg gperf imagemagick lib32readline-dev lib32z1-dev \
+          libelf-dev liblz4-tool lz4 cpio libncurses6 libsdl1.2-dev libssl-dev \
+          libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools \
+          xsltproc zip zlib1g-dev python3 python-is-python3 aria2 jq unzip
+        git config --global user.name "${{ github.actor }}"
+        git config --global user.email "${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com"
+        git config --global color.ui false
+        mkdir -p ~/bin
+        curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo
+        chmod a+x ~/bin/repo
+        echo "$HOME/bin" >> "$GITHUB_PATH"
+
+    - name: Sync AERA Recovery 16.0 sources (shallow)
+      run: |
+        mkdir -p ~/aera
+        cd ~/aera
+        repo init --depth=1 -u https://github.com/AERA-Recovery/android_manifest.git -b "${{ inputs.MANIFEST_BRANCH }}"
+        repo sync -c --force-sync --no-clone-bundle --no-tags -j"$(nproc)"
+        echo "=== Removing .repo to save disk space ==="
+        rm -rf .repo
+        df -h .
+
+    - name: Place device tree
+      run: |
+        set -e
+        mkdir -p ~/aera/device/xiaomi
+        DEVICE_PATH="device/xiaomi/${{ inputs.DEVICE_NAME }}"
+        rm -rf "~/aera/$DEVICE_PATH"
+        cp -a "${GITHUB_WORKSPACE}/device/xiaomi/${{ inputs.DEVICE_NAME }}" "~/aera/$DEVICE_PATH"
+        ls -la "~/aera/$DEVICE_PATH"
+
+    - name: Prune for build disk
+      run: |
+        cd ~/aera
+        echo "Disk before pruning:"
+        df -h .
+        rm -rf .repo/projects/*/.git 2>/dev/null || true
+        rm -rf .repo/repo 2>/dev/null || true
+        echo "Disk after pruning:"
+        df -h .
+
+    - name: Build AERA Recovery
+      run: |
+        cd ~/aera || { echo "::error::Cannot cd into AERA tree"; exit 1; }
+        source build/envsetup.sh || { echo "::error::Failed to source build/envsetup.sh"; exit 1; }
+        export ALLOW_MISSING_DEPENDENCIES=true
+
+        echo "=== memory hardening ==="
+        # GitHub-hosted ubuntu-22.04 = 4 vCPU / 16 GB RAM.
+        mem_gb=$(awk '/MemTotal:/ {print int($2/1048576)}' /proc/meminfo)
+        echo "Runner RAM: ${mem_gb} GB"
+        go_limit_gb=$(( mem_gb * 80 / 100 ))
+        [ "$go_limit_gb" -lt 4 ] && go_limit_gb=4
+        export GOGC=50
+        export GOMEMLIMIT="${go_limit_gb}GiB"
+        export _JAVA_OPTIONS="-Xmx4g"
+        echo "Memory limits: GOGC=${GOGC} GOMEMLIMIT=${GOMEMLIMIT} _JAVA_OPTIONS=${_JAVA_OPTIONS}"
+
+        # soong_ui starts soong_build via env -i by default (strips host env);
+        # forward GOMEMLIMIT/GOGC explicitly.
+        if [ -f build/soong/ui/build/soong.go ]; then
+          python3 - <<'PY'
+        p = "build/soong/ui/build/soong.go"
+        src = open(p, "r", encoding="utf-8").read()
+        anchor = "invocationEnv := make(map[string]string)"
+        if anchor in src and '"GOMEMLIMIT"' not in src:
+            patch = (
+                anchor
+                + '\n\tfor _, k := range []string{"GOMEMLIMIT", "GOGC"} {\n'
+                + '\t\tif v := os.Getenv(k); v != "" {\n'
+                + '\t\t\tinvocationEnv[k] = v\n'
+                + '\t\t}\n'
+                + '\t}'
+            )
+            open(p, "w", encoding="utf-8").write(src.replace(anchor, patch, 1))
+            print("Patched build/soong/ui/build/soong.go to forward GOMEMLIMIT/GOGC")
+        else:
+            print("soong.go forwarding patch skipped (anchor missing or already patched)")
+        PY
+        fi
+        # Known Soong workaround on GitHub runners (no unshare): disable the
+        # Soong sandbox so build commands run directly.
+        if [ -f build/soong/ui/build/sandbox_linux.go ]; then
+          sed -i 's/return sandboxConfig.working/return false/g' build/soong/ui/build/sandbox_linux.go
+          echo "Soong sandbox disabled (sandbox_linux.go workaround)"
+        fi
+        # Drop page cache accumulated during repo sync to free memory.
+        sync || true
+        echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null 2>&1 || true
+
+        echo "=== lunch ==="
+        lunch "twrp_${{ inputs.DEVICE_NAME }}-bp2a-${{ inputs.BUILD_VARIANT }}" > /tmp/lunch.log 2>&1 || {
+          echo "::error::lunch twrp_${{ inputs.DEVICE_NAME }}-bp2a-${{ inputs.BUILD_VARIANT }} FAILED. Output:"
+          sed 's/^/::error::/' /tmp/lunch.log
+          exit 1
+        }
+        cat /tmp/lunch.log
+
+        echo "=== mka ==="
+        mka -j"$(nproc)" adbd recoveryimage > /tmp/build.log 2>&1 || {
+          echo "::error::mka FAILED (exit=$?). Last 120 lines:"
+          tail -120 /tmp/build.log | sed 's/^/::error::/'
+          echo "::error::OOM/killer diagnostics:"
+          sudo dmesg -T 2>/dev/null | grep -iE 'oom|killed process|out of memory' | tail -n 20 | sed 's/^/::error::/' || true
+          echo "::error::Memory at failure:"
+          free -h | sed 's/^/::error::/'
+          exit 1
+        }
+        echo "Build succeeded."
+        tail -5 /tmp/build.log
+
+    - name: Collect artifacts
+      run: |
+        cd ~/aera/out/target/product/${{ inputs.DEVICE_NAME }}
+        dest="${GITHUB_WORKSPACE}/out_artifacts"
+        mkdir -p "$dest"
+        echo "=== build outputs ==="
+        ls -lh
+        test -s recovery.img || { echo "::error::recovery.img missing or empty"; exit 1; }
+        size=$(stat -c %s recovery.img)
+        echo "recovery.img: $size bytes"
+        cp -f recovery.img "$dest/"
+        # AERA installer zip (and any extra images)
+        shopt -s nullglob
+        zips=(AERA-*.zip)
+        for f in "${zips[@]}"; do
+          unzip -t "$f" >/dev/null
+          unzip -Z1 "$f" > "$dest/.ziplist"
+          if grep -qx 'META-INF/com/google/android/update-binary' "$dest/.ziplist" || \
+             grep -qx 'recovery.img' "$dest/.ziplist"; then
+            cp -f "$f" "$dest/"
+          else
+            echo "::warning::Installer zip $f lacks update-binary/recovery.img; copying anyway"
+            cp -f "$f" "$dest/"
+          fi
+        done
+        rm -f "$dest/.ziplist"
+        cp -f AERA-*.img "$dest/" 2>/dev/null || true
+        ls -lh "$dest"
+        (cd "$dest" && sha256sum ./* > SHA256SUMS && cat SHA256SUMS)
+
+    - name: Anti-EDL gate (size + header check)
+      run: |
+        cd "${GITHUB_WORKSPACE}/out_artifacts"
+        python3 - <<'PY'
+import os, struct, sys
+
+img = "recovery.img"
+if not os.path.isfile(img):
+    print("::error::recovery.img not found in artifacts"); sys.exit(1)
+
+size = os.path.getsize(img)
+max_size = 100 * 1024 * 1024  # 100 MiB anti-EDL gate
+if size > max_size:
+    print(f"::error::recovery.img exceeds anti-EDL gate: {size} bytes > {max_size}")
+    sys.exit(1)
+print(f"OK recovery.img size {size} bytes <= {max_size} (anti-EDL gate)")
+
+with open(img, "rb") as f:
+    magic = f.read(8)
+    if magic != b"ANDROID!":
+        print(f"::error::recovery.img bad magic: {magic!r}")
+        sys.exit(1)
+    hdr = f.read(8)
+    # boot image header v2/v3/v4: first field after magic is page size
+    ps, = struct.unpack("<I", hdr[:4])
+    print(f"OK recovery.img boot image magic OK, page_size={ps}")
+
+# verify installer zip has recovery.img + update-binary
+import zipfile, glob
+zips = glob.glob("AERA-*.zip")
+if not zips:
+    print("::error::No AERA-*.zip installer produced")
+    sys.exit(1)
+for z in zips:
+    with zipfile.ZipFile(z) as zf:
+        names = zf.namelist()
+        has_img = "recovery.img" in names
+        has_ub = any(n.endswith("update-binary") for n in names)
+        print(f"OK {z}: recovery.img={has_img} update-binary={has_ub} entries={len(names)}")
+        if not has_img:
+            print(f"::error::{z} missing recovery.img"); sys.exit(1)
+
+print("PASS [Anti-EDL Gate]: size, header, and installer checks passed")
+PY
+
+    - name: Upload workflow artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: AERA-${{ inputs.DEVICE_NAME }}-${{ github.run_number }}
+        path: out_artifacts/*
+        if-no-files-found: error
+        retention-days: 14
+
+    - name: Publish GitHub Release
+      uses: softprops/action-gh-release@v2
+      with:
+        tag_name: aera-${{ inputs.DEVICE_NAME }}-${{ github.run_number }}
+        name: AERA Recovery R1.0_${{ github.run_number }} - ${{ inputs.DEVICE_NAME }}
+        files: out_artifacts/*
+        body: |
+          Automated AERA Recovery 16.0 build (`R1.0_${{ github.run_number }}`) for Xiaomi Mi 9T (`${{ inputs.DEVICE_NAME }}`).
+          - Manifest: `AERA-Recovery/android_manifest` (`${{ inputs.MANIFEST_BRANCH }}`)
+          - Target: `twrp_${{ inputs.DEVICE_NAME }}-bp2a-${{ inputs.BUILD_VARIANT }}`
+          - Anti-EDL Gate: PASSED (size <= 100 MiB, boot image header valid, installer verified)
+          - Flash:
+            `fastboot flash recovery recovery.img`
+            (keep a stock `recovery.img` backup ready)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
