@@ -36,7 +36,7 @@ on:
         default: 'true'
         type: boolean
       RUNNER:
-        description: 'Runner (use self-hosted with >=35GB free for fox_16.0)'
+        description: 'Runner (GitHub-hosted ubuntu-22.04 = 4 vCPU / 16 GB RAM; self-hosted also supported)'
         required: true
         default: 'ubuntu-22.04'
         type: choice
@@ -69,10 +69,26 @@ jobs:
     - name: Disk after slimhub
       run: df -h .
 
-    - name: Swap space
-      uses: pierotofy/set-swap-space@master
-      with:
-        swap-size-gb: 24
+    - name: Swap space (dynamic, disk-aware)
+      run: |
+        # Allocate a swap file sized to the free disk (GitHub runners have a
+        # 14 GB SSD; the old fixed 24 GB swap did not fit). Keeps soong_build
+        # from being OOM-killed under peak memory pressure.
+        set -e
+        avail_gb=$(df -BG --output=avail . | tail -n 1 | tr -dc '0-9')
+        swap_gb=$((avail_gb - 6))
+        [ "$swap_gb" -gt 16 ] && swap_gb=16
+        [ "$swap_gb" -ge 4 ] || swap_gb=4
+        echo "Allocating ${swap_gb}G swapfile (disk avail: ${avail_gb}G)"
+        sudo swapoff -a 2>/dev/null || true
+        sudo rm -f /swapfile
+        sudo fallocate -l "${swap_gb}G" /swapfile 2>/dev/null || \
+          sudo dd if=/dev/zero of=/swapfile bs=1M count=$((swap_gb * 1024)) status=none
+        sudo chmod 600 /swapfile
+        sudo mkswap /swapfile >/dev/null
+        sudo swapon /swapfile
+        free -h
+        df -h . | tail -1
 
     - name: Build environment
       run: |
@@ -155,19 +171,61 @@ jobs:
           lunch twrp_${{ inputs.DEVICE_NAME }}-trunk_staging-eng >> /tmp/lunch.log 2>&1 || \
           { echo "::error::lunch twrp_${{ inputs.DEVICE_NAME }}-<release>-eng FAILED. Output:"; sed 's/^/::error::/' /tmp/lunch.log; exit 1; }
         cat /tmp/lunch.log
-        echo "=== mka ==="
-        mem_gb=$(free -g 2>/dev/null | awk '/^Mem:/{print $2}')
+        echo "=== memory hardening ==="
+        # GitHub-hosted ubuntu-22.04 = 4 vCPU / 16 GB RAM. Cap the Go heap and
+        # JVM, and forward the caps into soong_build: soong_ui launches it via
+        # `env -i`, which strips host environment variables (proven recipe from
+        # successful fox_16.0_wifidev builds on hosted runners).
+        mem_gb=$(awk '/MemTotal:/ {print int($2/1048576)}' /proc/meminfo)
         echo "Runner RAM: ${mem_gb} GB"
         if [ -n "$mem_gb" ] && [ "$mem_gb" -lt 12 ]; then
-          echo "::warning::Runner has ${mem_gb} GB RAM. Building the OrangeFox Soong host toolchain needs >=16 GB; on low-RAM runners the build is OOM-killed mid-compile (no error, log ends at a 'compile' step). Use a self-hosted runner with >=16 GB RAM (and >=35 GB disk) for a reliable build."
+          echo "::warning::Runner has ${mem_gb} GB RAM. Building the OrangeFox Soong host toolchain is most reliable with >=16 GB RAM; on low-RAM runners the build may be OOM-killed mid-compile (log ends silently at a 'compile' step)."
         fi
-        # Cap Go memory/parallelism so low-RAM runners have a chance; not a
-        # substitute for >=16 GB RAM.
-        export GOMEMLIMIT=2000MiB
+        go_limit_gb=$(( mem_gb * 80 / 100 ))
+        [ "$go_limit_gb" -lt 4 ] && go_limit_gb=4
         export GOGC=50
-        export GOMAXPROCS=1
-        export GOFLAGS=-p=1
-        mka adbd ${{ inputs.BUILD_TARGET }}image -j1 > /tmp/build.log 2>&1 || { echo "::error::mka FAILED. Last 80 lines:"; tail -80 /tmp/build.log | sed 's/^/::error::/'; exit 1; }
+        export GOMEMLIMIT="${go_limit_gb}GiB"
+        export _JAVA_OPTIONS="-Xmx4g"
+        echo "Memory limits: GOGC=${GOGC} GOMEMLIMIT=${GOMEMLIMIT} _JAVA_OPTIONS=${_JAVA_OPTIONS}"
+        # soong_ui starts soong_build via env -i by default, which strips host
+        # environment variables, so explicitly forward GOMEMLIMIT/GOGC.
+        if [ -f build/soong/ui/build/soong.go ]; then
+          python3 - <<'PY'
+        p = "build/soong/ui/build/soong.go"
+        src = open(p, "r", encoding="utf-8").read()
+        anchor = "invocationEnv := make(map[string]string)"
+        if anchor in src and '"GOMEMLIMIT"' not in src:
+            patch = (
+                anchor
+                + '\n\tfor _, k := range []string{"GOMEMLIMIT", "GOGC"} {\n'
+                + '\t\tif v := os.Getenv(k); v != "" {\n'
+                + '\t\t\tinvocationEnv[k] = v\n'
+                + '\t\t}\n'
+                + '\t}'
+            )
+            open(p, "w", encoding="utf-8").write(src.replace(anchor, patch, 1))
+            print("Patched build/soong/ui/build/soong.go to forward GOMEMLIMIT/GOGC")
+        else:
+            print("soong.go forwarding patch skipped (anchor missing or already patched)")
+        PY
+        fi
+        # Known Soong workaround on GitHub runners (no unshare): disable the
+        # Soong sandbox so build commands run directly.
+        if [ -f build/soong/ui/build/sandbox_linux.go ]; then
+          sed -i 's/return sandboxConfig.working/return false/g' build/soong/ui/build/sandbox_linux.go
+          echo "Soong sandbox disabled (sandbox_linux.go workaround)"
+        fi
+        # Drop page cache accumulated during repo sync to free memory.
+        sync || true
+        echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null 2>&1 || true
+        echo "=== mka ==="
+        mka -j"$(nproc)" adbd ${{ inputs.BUILD_TARGET }}image > /tmp/build.log 2>&1 || { \
+          echo "::error::mka FAILED (exit=$?). Last 100 lines:" ; \
+          tail -100 /tmp/build.log | sed 's/^/::error::/' ; \
+          echo "::error::OOM/killer diagnostics:" ; \
+          sudo dmesg -T 2>/dev/null | grep -iE 'oom|killed process|out of memory' | tail -n 20 | sed 's/^/::error::/' || true ; \
+          echo "::error::Memory at failure:" ; free -h | sed 's/^/::error::/' ; \
+          exit 1; }
         echo "Build succeeded."
         tail -5 /tmp/build.log
 
