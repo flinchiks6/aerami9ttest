@@ -282,5 +282,4 @@ jobs:
           - Flash:
             `fastboot flash recovery recovery.img`
             (keep a stock `recovery.img` backup ready)
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
