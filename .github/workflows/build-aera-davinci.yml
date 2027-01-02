@@ -178,10 +178,10 @@ jobs:
         mka -j2 adbd recoveryimage > /tmp/build.log 2>&1 || {
           rc=$?
           echo "::error::mka FAILED (exit=$rc)"
-          echo "::error::--- Error lines from build.log ---"
-          grep -inE 'FAILED|error|undefined|No rule|cannot find|not found|OOM|killed|signal|fatal|Exception|subcommand failed|stopped|out of memory' /tmp/build.log | tail -n 80 | sed 's/^/::error::/' || true
-          echo "::error::--- Last 60 lines of build.log ---"
-          tail -n 60 /tmp/build.log | sed 's/^/::error::/'
+          echo "::error::--- Ninja FAILED / compiler error lines ---"
+          grep -nE '^FAILED:|error:|Error:|undefined reference|cannot find -l|No such file|ninja: build stopped|subcommand failed|killed process|out of memory' /tmp/build.log | tail -n 40 | sed 's/^/::error::/' || true
+          echo "::error::--- Last 100 lines of build.log (real tail) ---"
+          tail -n 100 /tmp/build.log | sed 's/^/::error::/'
           echo "::error::--- OOM/killer diagnostics ---"
           sudo dmesg -T 2>/dev/null | grep -iE 'oom|killed process|out of memory' | tail -n 20 | sed 's/^/::error::/' || true
           echo "::error::--- Memory at failure ---"
