@@ -1,94 +1,76 @@
-# OrangeFox Recovery device tree — davinci
+# device_xiaomi_davinci-AERA
 
-Дерево устройства для сборки **OrangeFox Recovery** (ветка `fox_16.0`, R12)
-для **Xiaomi Mi 9T / Redmi K20** (`davinci`, Snapdragon 730 / SM7150),
-с **зимней темой** (градиент красный → белый → синий, снежинка, холодная палитра UI).
+Xiaomi Mi 9T / Redmi K20 (codename **davinci**) — AERA Recovery device tree.
 
-Базовое дерево взято из `20032773/ofox_device_xiaomi_davinci` (fox_16.0, R12,
-с фиксами retrofit dynamic partitions и FBEv2 decryption для LineageOS/PixelOS).
+This tree is a port of the OrangeFox `fox_16.0` davinci tree to the
+**AERA Recovery Project** (Android 16, `AERA-Recovery/android_manifest`, branch
+`aera-16.0`). It follows AERA device-tree conventions:
 
-## Зимняя тема (Winter Edition)
+- `aera_davinci.mk` — AERA configuration variables (`AERA_*`)
+- `twrp_davinci.mk` — lunch product (`twrp_davinci-eng`)
+- `vendorsetup.sh` — AERA build environment exports
+- `device.mk` / `BoardConfig.mk` — AERA build integration
+- `prebuilt/Android.mk` — staging of vendor blobs + symlinks into the ramdisk
+- `recovery/root/` — AERA ramdisk (WLAN stack, audio, GPU, init rc)
 
-Тема перекрывает базовую `portrait_hdpi` тему OrangeFox, меняя только цвета и
-сплэш (layout остаётся рабочим):
+## Device specifications
 
-| Файл в `recovery/root/twres/` | Что меняет |
-| --- | --- |
-| `themes/accent.xml` | акцент → холодный синий `#4DA3FF` |
-| `themes/style.xml` | фон/карты/текст → зимняя ночная палитра |
-| `splash.xml` | сплэш: градиент красный→белый→синий + снежинка + «Winter Edition» |
-| `images/winter/background.jpg` | фон-градиент 1080×2340 |
-| `images/winter/snowflake.png` | снежинка-логотип 540×540 |
+Device                  | Xiaomi Mi 9T / Redmi K20
+-----------------------:|:-----------------------
+SoC                     | Qualcomm Snapdragon 730 (SM7150)
+CPU                     | Octa-core (2x2.2 GHz Cortex-A76 & 6x1.8 GHz Cortex-A75)
+GPU                     | Adreno 618
+Memory                  | 6 GB RAM
+Shipped Android Version | 10.0
+Storage                 | 64/128 GB (UFS 2.1)
+Display                 | 1080 x 2340 pixels, 6.39 inches (~403 ppi), AMOLED
 
-Подключение гарантировано хуком `BOARD_RECOVERY_IMAGE_PREPARE` в
-`BoardConfig.mk`: зимние файлы переносятся в `/twres/` на финальном этапе
-сборки и выигрывают у собранной темы.
+## Key device differences (vs. the OrangeFox tree)
 
-## Сборка
+- **A-only device** (no A/B slots) with a dedicated recovery partition.
+  `AB_OTA_UPDATER := false` and `AERA_AB_DEVICE=0` in `vendorsetup.sh`.
+- **Prebuilt LineageOS kernel** (4.14, header v2) — `TARGET_PREBUILT_KERNEL`
+  points at `prebuilt/Image.gz`. The ABL does not boot the core from a gzip
+  ramdisk, so ramdisk compression uses **LZMA** (`OF_USE_LZMA_COMPRESSION := 1`;
+  the kernel has `CONFIG_RD_LZMA`).
+- **WCN39xx Wi-Fi** (SM7150). The AERA read-only WLAN stack
+  (`aera-rmtfs-ro`, `aera-cnss-daemon`, `aera-wlan` libs) is loaded on demand by
+  `load-wifi-davinci.sh`; kernel modules are pulled from `/vendor/lib/modules`
+  and firmware from the modem partition at runtime.
+- **FBE v2 + metadata encryption + wrappedkey_v0**, Keymaster 4.1.
 
-1. Синхронизировать OrangeFox:
+## Build
 
-   ```bash
-   repo init --depth=1 -u https://gitlab.com/OrangeFox/Manifest.git -b fox_16.0
-   repo sync -j8 --force-sync
-   ```
+```bash
+# 1. Sync AERA sources
+mkdir -p ~/aera && cd ~/aera
+repo init --depth=1 -u https://github.com/AERA-Recovery/android_manifest.git -b aera-16.0
+repo sync -c --force-sync --no-clone-bundle --no-tags -j"$(nproc)"
 
-2. Положить это дерево в `device/xiaomi/davinci` (или клонировать
-   `20032773/ofox_device_xiaomi_davinci`). Локальный manifest
-   (`local_manifests/davinci.xml`) фиксирует util-linux до конфликта Soong.
+# 2. Place this tree
+mkdir -p device/xiaomi/davinci
+# (copy this repo's device/xiaomi/davinci here)
 
-3. Собрать:
+# 3. Build
+source build/envsetup.sh
+lunch twrp_davinci-bp2a-eng
+mka adbd recoveryimage
+```
 
-   ```bash
-   source build/envsetup.sh
-   export ALLOW_MISSING_DEPENDENCIES=true
-   export FOX_USE_TWRP_RECOVERY_IMAGE_BUILDER=1
-   lunch twrp_davinci-eng
-   mka adbd recoveryimage
-   ```
+Outputs land in `out/target/product/davinci/` (`recovery.img`, `AERA-*.zip`).
 
-4. Проверить:
+## Wi-Fi firmware
 
-   ```bash
-   fastboot boot out/target/product/davinci/recovery.img
-   ```
+The WCN39xx kernel modules (`cnss2.ko`, `qca_cld3_wcn39xx.ko`) and firmware
+blobs (`qwlan30.bin`, `bdwlan30.bin`, `otp30.bin`, ...) are device/vendor-specific
+and are **not** shipped in this repo. They are loaded at runtime from the device's
+vendor partition. To stage them into the ramdisk instead, run
+`wifi/extract_wifi.sh adb` (or a local vendor dir) against an unlocked device.
 
-   При успешной загрузке должен показаться зимний сплэш (красно-бело-синий
-   градиент + снежинка).
+## Flash
 
-## Артефакты
+```bash
+fastboot flash recovery recovery.img
+```
 
-- `out/target/product/davinci/recovery.img` — образ рекавери (≤ 64 МиБ).
-- Установочный ZIP (название от OrangeFox, `OrangeFox-*-davinci*.zip`) — для
-  установки из текущего recovery.
-
-## Файлы
-
-| Файл | Назначение |
-| --- | --- |
-| `BoardConfig.mk` | платформа, ядро, разделы, AVB, crypto, зимняя тема (хук) |
-| `device.mk` | packages, API, dynamic partitions |
-| `twrp_davinci.mk` | product config |
-| `vendorsetup.sh` | lunch-меню и переменные окружения |
-| `prebuilt/` | пребилт-ядро `Image.gz` + `dtb/` + `dtbo.img` (из LOS recovery) |
-| `recovery/root/` | ramdisk: init.rc, fstab, flags, vendor-бинарники, зимняя тема |
-| `extract-files.sh` | обновление ядра/vendor-блобов из LineageOS recovery |
-| `local_manifests/davinci.xml` | фикс util-linux для fox_16.0 |
-| `fox_16.0_wifi.xml` | локальный manifest → bootable/Recovery на `fox_16.0_wifidev` (WiFi+WebUI) |
-| `wifi/` | извлечение WCN39xx (.ko/фирма) + документация (`wifi/README.md`) |
-
-## WiFi / WebUI
-
-WiFi + браузер включаются локальным manifestом `fox_16.0_wifi.xml`
-(bootable/Recovery → `fox_16.0_wifidev`). **WiFi работает только на `fox_16.0`** —
-ветка `fox_12.1_wifidev` не существует. Стек — WCN39xx/SM7150: `wifi-start.sh`
-(`cnss2.ko` → `qca_cld3_wcn39xx.ko`), `wifi-cnss-start.sh`, `davinci-wpa-cli.sh`,
-WCNSS-конфиг, `wpa_supplicant.conf`. WCN39xx-модули/фирма — device-specific,
-извлекайте через `wifi/extract_wifi.sh adb`. Подробности: `docs/wifi-and-webui.md`.
-
-## Ссылки
-
-- OrangeFox davinci: https://github.com/OrangeFoxRecovery/device_xiaomi_davinci
-- Фокс R12 davinci: https://github.com/20032773/ofox_device_xiaomi_davinci
-- OrangeFox Manifest: https://gitlab.com/OrangeFox/Manifest
-- LineageOS davinci: https://wiki.lineageos.org/devices/davinci/
+Keep a stock `recovery.img` backup ready.

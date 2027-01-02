@@ -1,21 +1,29 @@
 #
+# Copyright (C) 2023-2026 The Android Open Source Project
+# Copyright (C) 2026 AERA Recovery Project (port for davinci)
+#
 # SPDX-License-Identifier: Apache-2.0
 #
 
-$(call inherit-product, $(SRC_TARGET_DIR)/product/base.mk)
+# Inherit from core configurations
 $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
-$(call inherit-product, $(SRC_TARGET_DIR)/product/emulated_storage.mk)
+$(call inherit-product, $(SRC_TARGET_DIR)/product/base.mk)
+
+# Inherit from AERA/TWRP common configuration (before device.mk so
+# common.mk's PRODUCT_EXTRA_RECOVERY_KEYS := does not overwrite ours)
 $(call inherit-product, vendor/twrp/config/common.mk)
+
+# Inherit from device configuration
 $(call inherit-product, device/xiaomi/davinci/device.mk)
 
-PRODUCT_RELEASE_NAME := davinci
+# Device identifier
 PRODUCT_DEVICE := davinci
 PRODUCT_NAME := twrp_davinci
 PRODUCT_BRAND := Xiaomi
 PRODUCT_MODEL := Mi 9T
 PRODUCT_MANUFACTURER := Xiaomi
 
-# Wi-Fi / WebUI (WCN39xx). Requires bootable/Recovery on the fox_16.0_wifidev
-# branch via the fox_16.0_wifi.xml local manifest. This flag enables the
-# OrangeFox WLAN page; the wifidev branch provides the page + wpa_supplicant.
-OF_ENABLE_WLAN := 1
+PRODUCT_GMS_CLIENTID_BASE := android-xiaomi
+
+# Theme
+AERA_STATUS_ICONS_ALIGN := center

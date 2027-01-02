@@ -1,4 +1,53 @@
-# План порта OrangeFox Recovery на davinci с WebUI и интернетом
+# План порта Recovery на davinci: OrangeFox → AERA
+
+## 🎯 Актуальная цель: AERA Recovery (Android 16)
+
+Порт **AERA Recovery** для Xiaomi Mi 9T (`davinci`). AERA — recovery-платформа
+на Android 16 с LVGL UI, браузером/WebUI, WiFi-стеком, терминалом. Манифест
+`AERA-Recovery/android_manifest` (ветка `aera-16.0`). Деревьев davinci для AERA
+публично нет — порт создан вручную по конвенциям AERA (референс — дерево
+sapphire-AERA, тоже WCN39xx).
+
+**Сделано:**
+
+- Дерево устройства переведено из OrangeFox-конвенций в AERA:
+  `aera_davinci.mk` (переменные `AERA_*`), `twrp_davinci.mk`, `vendorsetup.sh`
+  (`AERA_*` экспорты, `AERA_AB_DEVICE=0` для A-only), `device.mk`, `BoardConfig.mk`.
+- **A-only**: `AB_OTA_UPDATER := false`, нет наследования virtual_ab.
+- **Prebuilt-ядро LineageOS** (4.14, header v2), **LZMA**-компрессия рамдиска
+  (`OF_USE_LZMA_COMPRESSION`), FBE v2 + wrappedkey_v0, Keymaster 4.1.
+- **AERA WLAN-стек**: `aera-rmtfs-ro`, `aera-cnss-daemon`, `aera-pd-mapper`,
+  `aera-tftp-server`, `aera-pm-service`/`-proxy`, `aera-wlan` libs +
+  `init.recovery.wifi.rc` + `load-wifi-davinci.sh`/`load-gpu-davinci.sh`.
+  Модули/фирма WCN39xx грузятся в рантайме из `/vendor/lib/modules`.
+- **Workflow** `.github/workflows/build-aera.yml`: sync AERA-manifest, размещение
+  дерева, `lunch twrp_davinci-bp2a-eng`, `mka adbd recoveryimage`, anti-EDL gate,
+  artifacts + Release. Использует проверенный hosted-раннер рецепт (slimhub,
+  динамический swap, Soong-sandbox, forwarding GOMEMLIMIT/GOGC).
+
+**Осталось:** запустить сборку в CI, исправить ошибки сборки, проверить артефакты.
+
+---
+
+## ✅ Прошлый этап: OrangeFox Recovery (завершён, заменён AERA)
+
+## ✅ Статус: сборка получена (CI)
+
+- **Сборка проходит в GitHub Actions** (run #16, `conclusion: success`):
+  `.github/workflows/build-orangefox.yml` на `ubuntu-22.04` (4 vCPU / 16 ГБ ОЗУ).
+- Артефакт `orangefox-davinci-winter-<run_id>`: `recovery.img` (≤64 MiB),
+  flashable ZIP (проверен: `unzip -t`, содержит `update-binary` + `recovery.img`),
+  `SHA256SUMS`.
+- **Фикс «OOM»**: на hosted-раннерах 16 ГБ ОЗУ; реальная причина краха на ~86%
+  была в отсутствии Soong sandbox workaround (`sed` на `sandbox_linux.go`) —
+  без него soong_build падает без ошибки. Применён проверенный рецепт:
+  sandbox workaround + forwarding `GOMEMLIMIT`/`GOGC` в soong_build +
+  `GOGC=50`/`GOMEMLIMIT=80% RAM` + динамический swap.
+- WiFi + WebUI: `fox_16.0_wifidev` (`OF_ENABLE_WLAN := 1`), зимняя тема
+  (градиент красный→белый→синий) включены в сборку.
+- Доступно для скачивания: страница прогона
+  `https://github.com/flinchiks6/aerami9ttest/actions/runs/53278093659`
+  → «Download artifact».
 
 ## ✅ Статус: сборка получена (CI)
 

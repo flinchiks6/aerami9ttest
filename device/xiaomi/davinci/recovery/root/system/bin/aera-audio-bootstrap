@@ -1,0 +1,280 @@
+#!/system/bin/sh
+# Lazy read-only AGM audio bootstrap for Redmi Note 13 4G (sapphire, SM6225).
+# NEVER writes to any stock partition; all mounts are strictly read-only.
+
+PATH=/system/bin:/sbin
+export PATH
+
+ALOG="/data/recovery/AERA/logs/audio.log"
+if [ -d /data/recovery/AERA/logs ]; then
+    touch "$ALOG" 2>/dev/null || true
+    chmod 0666 "$ALOG" 2>/dev/null || true
+fi
+stage() {
+    echo "I:aera-audio: $*" >> /tmp/recovery.log 2>/dev/null || true
+    echo "AERA-Audio: $*" > /dev/kmsg 2>/dev/null || true
+    if [ -d /data/recovery/AERA/logs ]; then
+        echo "$(cut -d' ' -f1 /proc/uptime 2>/dev/null) $*" >> "$ALOG"
+    fi
+}
+fail() {
+    stage "FAILED: $*"
+    exit 1
+}
+
+stock_root=/mnt/aera-stock
+vendor_root=${stock_root}/vendor
+system_root=${stock_root}/system
+audio_abi=/vendor/aera-audio-abi
+lock=${stock_root}/.audio-lock
+slot_suffix="$(getprop ro.boot.slot_suffix)"
+
+stage "bootstrap starting (slot=${slot_suffix})"
+
+mkdir -p "${stock_root}" "${vendor_root}" "${system_root}" /odm /vendor_dlkm /firmware \
+    /vendor/firmware_mnt /vendor/dsp /vendor/etc/acdbdata /vendor/etc/audio \
+    /vendor/etc/seccomp_policy "${audio_abi}" /vendor/aera-stock-lib64 2>/dev/null || true
+
+# Ensure RAM-only RFS symlinks exist even if audio starts before Wi-Fi
+mkdir -p /tmp/aera_rfs/rfs/msm/adsp /tmp/aera_rfs/rfs/shared /tmp/aera_rfs/hlos_rfs/shared \
+    /tmp/aera_rfs/tombstones/lpass 2>/dev/null || true
+chmod -R 0777 /tmp/aera_rfs 2>/dev/null || true
+mkdir -p /vendor/rfs/msm/adsp/readonly/vendor 2>/dev/null || true
+chmod 0755 /vendor /vendor/firmware_mnt /vendor/firmware /vendor/rfs /vendor/rfs/msm /vendor/rfs/msm/adsp /vendor/rfs/msm/adsp/readonly /vendor/rfs/msm/adsp/readonly/vendor 2>/dev/null || true
+ln -sfn /tmp/aera_rfs/hlos_rfs/shared /vendor/rfs/msm/adsp/hlos 2>/dev/null || true
+ln -sfn /tmp/aera_rfs/tombstones/lpass /vendor/rfs/msm/adsp/ramdumps 2>/dev/null || true
+ln -sfn /tmp/aera_rfs/rfs/msm/adsp /vendor/rfs/msm/adsp/readwrite 2>/dev/null || true
+ln -sfn /tmp/aera_rfs/rfs/shared /vendor/rfs/msm/adsp/shared 2>/dev/null || true
+ln -sfn /vendor/firmware_mnt /vendor/rfs/msm/adsp/readonly/firmware 2>/dev/null || true
+ln -sfn /vendor/firmware /vendor/rfs/msm/adsp/readonly/vendor/firmware 2>/dev/null || true
+ln -sfn /vendor/firmware_mnt /vendor/rfs/msm/adsp/readonly/vendor/firmware_mnt 2>/dev/null || true
+
+lock_attempt=0
+while ! mkdir "${lock}" 2>/dev/null; do
+    [ -e /dev/snd/controlC0 ] && [ "$(getprop init.svc.aera-audioadsprpcd)" = "running" ] && exit 0
+    lock_attempt=$((lock_attempt + 1))
+    [ "${lock_attempt}" -ge 200 ] && fail "another bootstrap did not finish"
+    sleep 0.1
+done
+trap 'rmdir "${lock}" 2>/dev/null' EXIT
+
+find_mapper() {
+    part="$1"
+    for c in "/dev/block/mapper/${part}${slot_suffix}" "/dev/block/mapper/${part}_a" "/dev/block/mapper/${part}_b" "/dev/block/mapper/${part}"; do
+        [ -b "$c" ] && { echo "$c"; return 0; }
+    done
+    return 1
+}
+
+mount_ro_mapper() {
+    part="$1"
+    target="$2"
+    grep -q " ${target} " /proc/mounts && return 0
+    src="$(find_mapper "$part")" || return 1
+    mount -t erofs -o ro "$src" "$target" 2>/dev/null || \
+        mount -t ext4 -o ro,noload "$src" "$target" 2>/dev/null || return 1
+    stage "mounted ${src} -> ${target} (ro)"
+    return 0
+}
+
+mount_ro_mapper vendor "${vendor_root}" || fail "could not mount stock vendor"
+mount_ro_mapper system "${system_root}" || fail "could not mount stock system"
+mount_ro_mapper odm /odm || stage "odm mount skipped"
+mount_ro_mapper vendor_dlkm /vendor_dlkm || stage "vendor_dlkm mount skipped"
+
+# Expose DSP partition read-only
+if ! grep -q ' /vendor/dsp ' /proc/mounts; then
+    dsp="/dev/block/bootdevice/by-name/dsp${slot_suffix}"
+    [ -e "$dsp" ] || dsp="/dev/block/bootdevice/by-name/dsp"
+    if [ -e "$dsp" ]; then
+        mount -t ext4 -o ro,noload "$dsp" /vendor/dsp 2>/dev/null || fail "could not mount dsp"
+        stage "mounted ${dsp} -> /vendor/dsp (ro,noload)"
+    else
+        stage "WARN dsp partition missing"
+    fi
+fi
+[ -e /dsp ] || ln -s /vendor/dsp /dsp 2>/dev/null || true
+
+# Ensure modem firmware (/firmware + /vendor/firmware_mnt) is mounted RO for ADSP
+if [ ! -d /firmware/image ]; then
+    modem="/dev/block/bootdevice/by-name/modem${slot_suffix}"
+    [ -e "$modem" ] || modem="/dev/block/bootdevice/by-name/modem"
+    if [ -e "$modem" ]; then
+        mount -t vfat -o ro,uid=0,gid=0,fmask=0133,dmask=0022 "$modem" /firmware 2>/dev/null || \
+            mount -t vfat -o ro "$modem" /firmware 2>/dev/null || fail "could not mount modem"
+    fi
+fi
+if [ ! -d /vendor/firmware_mnt/image ] && [ -d /firmware/image ]; then
+    mount -o bind /firmware /vendor/firmware_mnt 2>/dev/null || true
+    mount -o remount,bind,ro /vendor/firmware_mnt 2>/dev/null || true
+fi
+[ -d /firmware/image ] && echo /firmware/image > /sys/module/firmware_class/parameters/path 2>/dev/null || true
+
+bind_ro() {
+    src="$1"
+    dst="$2"
+    [ -f "$src" ] || { stage "WARN missing $src"; return 0; }
+    [ -e "$dst" ] || touch "$dst" 2>/dev/null || return 0
+    if ! grep -q " ${dst} " /proc/mounts; then
+        mount -o bind "$src" "$dst" 2>/dev/null || stage "WARN bind $dst failed"
+        mount -o remount,bind,ro "$dst" 2>/dev/null || true
+    fi
+}
+bind_ro "${vendor_root}/etc/seccomp_policy/vendor.qti.hardware.dsp.policy" "/vendor/etc/seccomp_policy/vendor.qti.hardware.dsp.policy"
+
+if ! grep -q ' /vendor/aera-stock-lib64 ' /proc/mounts; then
+    mount -o bind "${vendor_root}/lib64" /vendor/aera-stock-lib64 2>/dev/null || fail "bind vendor/lib64 failed"
+    mount -o remount,bind,ro /vendor/aera-stock-lib64 2>/dev/null || true
+fi
+if [ -d "${vendor_root}/etc/acdbdata" ] && ! grep -q ' /vendor/etc/acdbdata ' /proc/mounts; then
+    mount -o bind "${vendor_root}/etc/acdbdata" /vendor/etc/acdbdata 2>/dev/null || true
+    mount -o remount,bind,ro /vendor/etc/acdbdata 2>/dev/null || true
+fi
+if [ -d "${vendor_root}/etc/audio" ] && ! grep -q ' /vendor/etc/audio ' /proc/mounts; then
+    mount -o bind "${vendor_root}/etc/audio" /vendor/etc/audio 2>/dev/null || true
+    mount -o remount,bind,ro /vendor/etc/audio 2>/dev/null || true
+fi
+for cfg in card-defs.xml backend_conf.xml usecaseKvManager.xml mixer_paths_bengal_idp.xml resourcemanager_bengal_idp.xml; do
+    bind_ro "${vendor_root}/etc/${cfg}" "/vendor/etc/${cfg}"
+done
+mkdir -p /data/vendor/audio/acdbdata/delta /data/vendor/audio_dsp /data/vendor/etc/audio 2>/dev/null || true
+chmod 0666 /dev/aud_pasthru_adsp /dev/dma_heap/qcom,audio-ml /dev/dma_heap/qcom,system-uncached /dev/dma_heap/system 2>/dev/null || true
+
+mod_loaded() {
+    m="${1%.ko}"
+    [ -d "/sys/module/$m" ] && return 0
+    alt="$(echo "$m" | tr '-' '_')"
+    [ -d "/sys/module/$alt" ] && return 0
+    return 1
+}
+try_insmod() {
+    p="$1"
+    [ -f "$p" ] || return 1
+    mod_loaded "${p##*/}" && return 0
+    err="$(insmod "$p" 2>&1)"
+    if [ $? -eq 0 ]; then
+        stage "loaded $p"
+    else
+        stage "WARN insmod $p: $err"
+    fi
+}
+KVER="$(uname -r)"
+ADIR=""
+for d in "/vendor_dlkm/lib/modules/${KVER}" /vendor_dlkm/lib/modules "${vendor_root}/lib/modules/${KVER}" "${vendor_root}/lib/modules"; do
+    if [ -f "$d/machine_dlkm.ko" ]; then
+        ADIR="$d"
+        break
+    fi
+done
+if [ -n "$ADIR" ]; then
+    stage "stage1 audio modules from $ADIR"
+    try_insmod "${ADIR}/cnss_utils.ko"
+    for mod in q6_notifier_dlkm.ko spf_core_dlkm.ko audpkt_ion_dlkm.ko gpr_dlkm.ko \
+               audio_pkt_dlkm.ko q6_dlkm.ko audio_prm_dlkm.ko q6_pdr_dlkm.ko \
+               snd_event_dlkm.ko adsp_loader_dlkm.ko pinctrl_lpi_dlkm.ko swr_dlkm.ko \
+               swr_ctrl_dlkm.ko wcd_core_dlkm.ko mbhc_dlkm.ko wcd9xxx_dlkm.ko \
+               bolero_cdc_dlkm.ko va_macro_dlkm.ko tx_macro_dlkm.ko rx_macro_dlkm.ko \
+               lct_audio_info_dlkm.ko fs1815_dlkm.ko aw87xxx_dlkm.ko fsa4480-i2c.ko \
+               wsa881x_analog_dlkm.ko stub_dlkm.ko btpower.ko bt_fm_slim.ko \
+               wcd937x_dlkm.ko wcd937x_slave_dlkm.ko machine_dlkm.ko; do
+        try_insmod "${ADIR}/${mod}"
+    done
+else
+    stage "WARN machine_dlkm.ko not found"
+fi
+
+start_svc() {
+    svc="$1"
+    req="$2"
+    [ "$(getprop "init.svc.${svc}")" = "running" ] && { stage "svc ${svc} already running"; return 0; }
+    setprop ctl.start "$svc" 2>/dev/null || true
+    i=0
+    while [ "$(getprop "init.svc.${svc}")" != "running" ] && [ "$i" -lt 30 ]; do
+        sleep 0.1
+        i=$((i + 1))
+    done
+    st="$(getprop "init.svc.${svc}")"
+    stage "svc ${svc} state=${st} pid=$(getprop "init.svc_debug_pid.${svc}")"
+    [ "$st" = "running" ] && return 0
+    [ "$req" = "required" ] && fail "service ${svc} did not start"
+    return 0
+}
+
+start_svc aera-pd-mapper optional
+start_svc aera-audioadsprpcd required
+
+if [ "$(cat /sys/class/remoteproc/remoteproc0/state 2>/dev/null)" = "offline" ] && [ -w /sys/kernel/boot_adsp/boot ]; then
+    echo 1 > /sys/kernel/boot_adsp/boot 2>/dev/null && stage "triggered /sys/kernel/boot_adsp/boot" || true
+fi
+
+swr_wait=0
+while [ "$swr_wait" -lt 100 ]; do
+    if [ -e /sys/bus/soundwire/devices/wcd937x-slave.a01170223/driver ] && \
+       [ -e /sys/bus/soundwire/devices/wcd937x-slave.a01170224/driver ]; then
+        break
+    fi
+    sleep 0.1
+    swr_wait=$((swr_wait + 1))
+done
+stage "swr_devs (${swr_wait}00ms): $(ls /sys/bus/soundwire/devices/ 2>/dev/null | tr '\n' ' ')"
+
+rp_wait=0
+while [ "$rp_wait" -lt 30 ]; do
+    [ "$(cat /sys/class/remoteproc/remoteproc0/state 2>/dev/null)" = "running" ] && break
+    sleep 0.1
+    rp_wait=$((rp_wait + 1))
+done
+
+bw=0
+while [ ! -e /sys/bus/platform/drivers/wcd937x_codec/wcd937x-codec ] && [ "$bw" -lt 60 ]; do
+    sleep 0.1
+    bw=$((bw + 1))
+done
+stage "wcd937x auto-bind (${bw}00ms): bound=$([ -e /sys/bus/platform/drivers/wcd937x_codec/wcd937x-codec ] && echo YES || echo NO)"
+if [ -n "$ADIR" ] && [ ! -e /sys/bus/platform/drivers/wcd937x_codec/wcd937x-codec ]; then
+    rb=0
+    while [ ! -e /sys/bus/platform/drivers/wcd937x_codec/wcd937x-codec ] && [ "$rb" -lt 3 ]; do
+        rb=$((rb + 1))
+        stage "wcd937x retry $rb/3: rmmod + sleep 2.5 + insmod"
+        rmmod wcd937x_dlkm 2>/dev/null || true
+        sleep 2.5
+        insmod "${ADIR}/wcd937x_dlkm.ko" 2>&1 | head -n 1 | while IFS= read -r e; do stage "insmod: $e"; done
+        sleep 1.0
+    done
+    stage "wcd937x final bound=$([ -e /sys/bus/platform/drivers/wcd937x_codec/wcd937x-codec ] && echo YES || echo NO)"
+fi
+if [ -n "$ADIR" ] && ! mod_loaded machine_dlkm.ko; then
+    try_insmod "${ADIR}/machine_dlkm.ko"
+fi
+
+attempt=0
+while [ ! -e /dev/snd/controlC0 ] && [ "$attempt" -lt 80 ]; do
+    attempt=$((attempt + 1))
+    sleep 0.1
+done
+
+if [ ! -e /dev/snd/controlC0 ]; then
+    stage "adsp state=$(cat /sys/class/remoteproc/remoteproc0/state 2>/dev/null)"
+    stage "swr_devs_end: $(ls /sys/bus/soundwire/devices/ 2>/dev/null | tr '\n' ' ')"
+    if command -v dmesg >/dev/null 2>&1; then
+        dmesg | grep -v "type=1400 audit" | grep -v "AERA-Audio:" | grep -v "X, failed." | grep -iE 'wcd937|swr-wcd|underflow|not ready|failed to bind|bolero|snd_soc|spf_core|audio_pd|adsp' | tail -n 30 | while IFS= read -r ln; do
+            stage "dmesg: $ln"
+        done
+    fi
+    /system/bin/logcat -d -v time > /data/recovery/AERA/logs/logcat-audio.log 2>&1 || true
+    chmod 0666 /data/recovery/AERA/logs/logcat-audio.log 2>/dev/null || true
+    fail "sound card /dev/snd/controlC0 did not register"
+fi
+stage "sound card ready: $(cat /proc/asound/cards 2>/dev/null | tr '\n' ' ')"
+/system/bin/logcat -d -v time > /data/recovery/AERA/logs/logcat-audio.log 2>&1 || true
+chmod 0666 /data/recovery/AERA/logs/logcat-audio.log 2>/dev/null || true
+setprop vendor.audio.gsl.shmem.dmaheap.uncached true
+setprop persist.vendor.audio.avs.afe_api_version 2
+stage "dmaheap uncached=$(getprop vendor.audio.gsl.shmem.dmaheap.uncached)"
+stage "sound card ready -- running direct libagm.so probe"
+chmod 0666 /dev/aud_pasthru_adsp /dev/dma_heap/qcom,audio-ml /dev/dma_heap/qcom,system-uncached /dev/dma_heap/system 2>/dev/null || true
+LD_PRELOAD=/vendor/aera-audio-abi/aera-gsl-dynfix.so \
+LD_LIBRARY_PATH=/vendor/aera-vndk33:/vendor/aera-audio-abi:/vendor/aera-stock-lib64:/mnt/aera-stock/vendor/lib64:/vendor/lib64:/system/lib64 \
+    /system/bin/aera-audio-bridge --agm-probe >> "$ALOG" 2>&1 || true
+stage "sound card ready -- using direct in-process libagm.so"
+exit 0

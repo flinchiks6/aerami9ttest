@@ -1,0 +1,25 @@
+# Lazy read-only Qualcomm AudioReach/AGM services for SM6225 (sapphire).
+# Only started on demand by /system/bin/aera-audio-bootstrap.
+
+on init
+    setprop vendor.audio.gsl.shmem.dmaheap.uncached true
+    setprop persist.vendor.audio.avs.afe_api_version 2
+
+service aera-dspservice /mnt/aera-stock/vendor/bin/dspservice
+    disabled
+    oneshot
+    user root
+    group root system wakelock oem_2908
+    capabilities BLOCK_SUSPEND
+    seclabel u:r:recovery:s0
+    setenv LD_LIBRARY_PATH /vendor/aera-audio-abi:/vendor/aera-stock-lib64:/vendor/lib64:/system/lib64
+    stdio_to_kmsg
+
+service aera-audioadsprpcd /mnt/aera-stock/vendor/bin/audioadsprpcd audiopd
+    disabled
+    user root
+    group root media audio system
+    seclabel u:r:recovery:s0
+    setenv LD_LIBRARY_PATH /vendor/aera-audio-abi:/vendor/aera-stock-lib64:/vendor/lib64:/system/lib64
+    setenv ADSP_LIBRARY_PATH ";/system/lib/rfsa/adsp;/system/vendor/lib/rfsa/adsp;/dsp;/vendor/dsp;/odm/lib/rfsa/adsp;/vendor/lib/rfsa/adsp"
+    stdio_to_kmsg
