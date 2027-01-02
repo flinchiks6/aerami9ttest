@@ -219,46 +219,46 @@ jobs:
       run: |
         cd "${GITHUB_WORKSPACE}/out_artifacts"
         python3 - <<'PY'
-import os, struct, sys
+        import os, struct, sys
 
-img = "recovery.img"
-if not os.path.isfile(img):
-    print("::error::recovery.img not found in artifacts"); sys.exit(1)
+        img = "recovery.img"
+        if not os.path.isfile(img):
+            print("::error::recovery.img not found in artifacts"); sys.exit(1)
 
-size = os.path.getsize(img)
-max_size = 100 * 1024 * 1024  # 100 MiB anti-EDL gate
-if size > max_size:
-    print(f"::error::recovery.img exceeds anti-EDL gate: {size} bytes > {max_size}")
-    sys.exit(1)
-print(f"OK recovery.img size {size} bytes <= {max_size} (anti-EDL gate)")
+        size = os.path.getsize(img)
+        max_size = 100 * 1024 * 1024  # 100 MiB anti-EDL gate
+        if size > max_size:
+            print(f"::error::recovery.img exceeds anti-EDL gate: {size} bytes > {max_size}")
+            sys.exit(1)
+        print(f"OK recovery.img size {size} bytes <= {max_size} (anti-EDL gate)")
 
-with open(img, "rb") as f:
-    magic = f.read(8)
-    if magic != b"ANDROID!":
-        print(f"::error::recovery.img bad magic: {magic!r}")
-        sys.exit(1)
-    hdr = f.read(8)
-    # boot image header v2/v3/v4: first field after magic is page size
-    ps, = struct.unpack("<I", hdr[:4])
-    print(f"OK recovery.img boot image magic OK, page_size={ps}")
+        with open(img, "rb") as f:
+            magic = f.read(8)
+            if magic != b"ANDROID!":
+                print(f"::error::recovery.img bad magic: {magic!r}")
+                sys.exit(1)
+            hdr = f.read(8)
+            # boot image header v2/v3/v4: first field after magic is page size
+            ps, = struct.unpack("<I", hdr[:4])
+            print(f"OK recovery.img boot image magic OK, page_size={ps}")
 
-# verify installer zip has recovery.img + update-binary
-import zipfile, glob
-zips = glob.glob("AERA-*.zip")
-if not zips:
-    print("::error::No AERA-*.zip installer produced")
-    sys.exit(1)
-for z in zips:
-    with zipfile.ZipFile(z) as zf:
-        names = zf.namelist()
-        has_img = "recovery.img" in names
-        has_ub = any(n.endswith("update-binary") for n in names)
-        print(f"OK {z}: recovery.img={has_img} update-binary={has_ub} entries={len(names)}")
-        if not has_img:
-            print(f"::error::{z} missing recovery.img"); sys.exit(1)
+        # verify installer zip has recovery.img + update-binary
+        import zipfile, glob
+        zips = glob.glob("AERA-*.zip")
+        if not zips:
+            print("::error::No AERA-*.zip installer produced")
+            sys.exit(1)
+        for z in zips:
+            with zipfile.ZipFile(z) as zf:
+                names = zf.namelist()
+                has_img = "recovery.img" in names
+                has_ub = any(n.endswith("update-binary") for n in names)
+                print(f"OK {z}: recovery.img={has_img} update-binary={has_ub} entries={len(names)}")
+                if not has_img:
+                    print(f"::error::{z} missing recovery.img"); sys.exit(1)
 
-print("PASS [Anti-EDL Gate]: size, header, and installer checks passed")
-PY
+        print("PASS [Anti-EDL Gate]: size, header, and installer checks passed")
+        PY
 
     - name: Upload workflow artifact
       uses: actions/upload-artifact@v4
