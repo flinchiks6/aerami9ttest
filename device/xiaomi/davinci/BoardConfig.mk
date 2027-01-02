@@ -155,7 +155,5 @@ BOARD_RECOVERY_IMAGE_PREPARE += mkdir -p $(TARGET_RECOVERY_ROOT_OUT)/system/lib6
 # Android 16 logd needs the "logd" control socket (task_profiles.json in ramdisk)
 BOARD_RECOVERY_IMAGE_PREPARE += grep -q "socket logd stream" $(TARGET_RECOVERY_ROOT_OUT)/init.recovery.logd.rc || sed -i "s|^    socket logdr seqpacket|    socket logd stream 0666 logd logd\n    socket logdr seqpacket|\" $(TARGET_RECOVERY_ROOT_OUT)/init.recovery.logd.rc;
 
-# Format data: drop the dm-default-key device before make_f2fs
-# (/dev/block/mapper/userdata is held by dm otherwise)
-OF_USE_DMCTL := 1
-TARGET_RECOVERY_DEVICE_MODULES += dmctl
+# Data-format dm handling is provided by AERA_USE_DMSETUP (set in vendorsetup.sh);
+# OF_USE_DMCTL is the OrangeFox-era equivalent and conflicts with AERA_USE_DMSETUP.
