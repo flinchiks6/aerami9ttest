@@ -1,5 +1,23 @@
 # План порта OrangeFox Recovery на davinci с WebUI и интернетом
 
+## ✅ Статус: сборка получена (CI)
+
+- **Сборка проходит в GitHub Actions** (run #16, `conclusion: success`):
+  `.github/workflows/build-orangefox.yml` на `ubuntu-22.04` (4 vCPU / 16 ГБ ОЗУ).
+- Артефакт `orangefox-davinci-winter-<run_id>`: `recovery.img` (≤64 MiB),
+  flashable ZIP (проверен: `unzip -t`, содержит `update-binary` + `recovery.img`),
+  `SHA256SUMS`.
+- **Фикс «OOM»**: на hosted-раннерах 16 ГБ ОЗУ; реальная причина краха на ~86%
+  была в отсутствии Soong sandbox workaround (`sed` на `sandbox_linux.go`) —
+  без него soong_build падает без ошибки. Применён проверенный рецепт:
+  sandbox workaround + forwarding `GOMEMLIMIT`/`GOGC` в soong_build +
+  `GOGC=50`/`GOMEMLIMIT=80% RAM` + динамический swap.
+- WiFi + WebUI: `fox_16.0_wifidev` (`OF_ENABLE_WLAN := 1`), зимняя тема
+  (градиент красный→белый→синий) включены в сборку.
+- Доступно для скачивания: страница прогона
+  `https://github.com/flinchiks6/aerami9ttest/actions/runs/53278093659`
+  → «Download artifact».
+
 Цель: соблю OrangeFox Recovery для Xiaomi Mi 9T (davinci), включить **WebUI**,
 **WiFi/интернет** и **загрузку прошивок прямо в рекавери** с установкой.
 
