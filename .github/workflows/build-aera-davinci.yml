@@ -101,9 +101,9 @@ jobs:
         set -e
         mkdir -p ~/aera/device/xiaomi
         DEVICE_PATH="device/xiaomi/${{ inputs.DEVICE_NAME }}"
-        rm -rf "~/aera/$DEVICE_PATH"
-        cp -a "${GITHUB_WORKSPACE}/device/xiaomi/${{ inputs.DEVICE_NAME }}" "~/aera/$DEVICE_PATH"
-        ls -la "~/aera/$DEVICE_PATH"
+        rm -rf "$HOME/aera/$DEVICE_PATH"
+        cp -a "${GITHUB_WORKSPACE}/device/xiaomi/${{ inputs.DEVICE_NAME }}" "$HOME/aera/$DEVICE_PATH"
+        ls -la "$HOME/aera/$DEVICE_PATH"
 
     - name: Prune for build disk
       run: |
