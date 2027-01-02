@@ -56,7 +56,7 @@ jobs:
         set -e
         avail_gb=$(df -BG --output=avail . | tail -n 1 | tr -dc '0-9')
         swap_gb=$((avail_gb - 6))
-        [ "$swap_gb" -gt 16 ] && swap_gb=16
+        [ "$swap_gb" -gt 24 ] && swap_gb=24
         [ "$swap_gb" -ge 4 ] || swap_gb=4
         echo "Allocating ${swap_gb}G swapfile (disk avail: ${avail_gb}G)"
         sudo swapoff -a 2>/dev/null || true
@@ -173,11 +173,13 @@ jobs:
         cat /tmp/lunch.log
 
         echo "=== mka ==="
-        mka -j"$(nproc)" adbd recoveryimage > /tmp/build.log 2>&1 || {
+        # AERA adds LVGL/ttyd/rclone/libvterm → ~26k targets. On 4-vCPU/16GB runner,
+        # -j4 clang++/rustc spikes past RAM and OOM-kills the build. Cap at -j2.
+        mka -j2 adbd recoveryimage > /tmp/build.log 2>&1 || {
           rc=$?
           echo "::error::mka FAILED (exit=$rc)"
           echo "::error::--- Error lines from build.log ---"
-          grep -nE 'FAILED:|error:|Error|undefined|No rule|cannot find|not found|OOM|killed|signal|fatal|Exception|make.*Error' /tmp/build.log | tail -n 60 | sed 's/^/::error::/' || true
+          grep -inE 'FAILED|error|undefined|No rule|cannot find|not found|OOM|killed|signal|fatal|Exception|subcommand failed|stopped|out of memory' /tmp/build.log | tail -n 80 | sed 's/^/::error::/' || true
           echo "::error::--- Last 60 lines of build.log ---"
           tail -n 60 /tmp/build.log | sed 's/^/::error::/'
           echo "::error::--- OOM/killer diagnostics ---"
