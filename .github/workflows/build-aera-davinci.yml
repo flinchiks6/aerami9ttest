@@ -185,6 +185,15 @@ jobs:
         echo "Build succeeded."
         tail -5 /tmp/build.log
 
+    - name: Upload build log on failure
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: build-log-${{ github.run_number }}
+        path: /tmp/build.log
+        if-no-files-found: ignore
+        retention-days: 7
+
     - name: Collect artifacts
       run: |
         cd ~/aera/out/target/product/${{ inputs.DEVICE_NAME }}
